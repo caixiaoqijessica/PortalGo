@@ -1,36 +1,69 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PortalGo
 
-## Getting Started
+Turn travel video links into editable, Google Maps-ready itineraries.
 
-First, run the development server:
+Paste a TikTok, Instagram Reel, or YouTube Shorts link — PortalGo finds the places, builds your route, and lets you edit, export, and share.
+
+## Quick start
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## MVP scope
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+This version focuses on **beautiful UX and demoability**:
 
-## Learn More
+- Mock AI extraction (no real video parsing yet)
+- Editable 3-day itineraries for Tokyo, Kyoto, Paris, and Bali
+- Placeholder map UI (ready for Google Maps API)
+- Session-based storage (optional Supabase for cross-device share links)
+- No login, accounts, or social features
 
-To learn more about Next.js, take a look at the following resources:
+## Environment variables (optional)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Copy `.env.local.example` to `.env.local` and fill in as needed:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Variable | Purpose |
+|----------|---------|
+| `OPENAI_API_KEY` | Future: extract locations from video transcripts |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Future: live map tiles and directions |
+| `NEXT_PUBLIC_GOOGLE_PLACES_API_KEY` | Future: enrich places with coordinates |
+| `NEXT_PUBLIC_SUPABASE_URL` | Optional: persist itineraries for share links |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional: Supabase client auth |
+
+The app runs fully without any env vars configured.
 
 ## Deploy on Vercel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. Push to GitHub
+2. Import the repo in [Vercel](https://vercel.com)
+3. Deploy — no env vars required for the demo
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run build
+```
+
+## Project structure
+
+```
+app/
+  page.tsx              # Landing page
+  itinerary/[id]/       # Editable itinerary result
+  api/generate/         # Mock generate API (future OpenAI hook)
+components/             # Reusable UI components
+lib/                    # Mock data, URL utils, itinerary store
+hooks/                  # useItineraryEditor
+```
+
+## Future integrations
+
+See `// TODO` comments in:
+
+- `lib/generate-itinerary.ts` — OpenAI + video parsing
+- `app/api/generate/route.ts` — Server-side pipeline
+- `components/MapPreview.tsx` — Google Maps JS API
+- `lib/url-utils.ts` — Google Places place IDs

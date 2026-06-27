@@ -1,0 +1,88 @@
+"use client";
+
+import { motion } from "framer-motion";
+import { Sparkles } from "lucide-react";
+import { URLInput } from "./URLInput";
+
+type HeroProps = {
+  url: string;
+  onUrlChange: (value: string) => void;
+  urlError: string | null;
+  onGenerate: () => void;
+  onTryDemo: () => void;
+  isGenerating: boolean;
+};
+
+export function Hero({
+  url,
+  onUrlChange,
+  urlError,
+  onGenerate,
+  onTryDemo,
+  isGenerating,
+}: HeroProps) {
+  return (
+    <section className="relative px-4 pt-12 pb-16 md:pt-20 md:pb-24 max-w-4xl mx-auto text-center">
+      <motion.div
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6 }}
+        className="mb-8 flex justify-center"
+      >
+        <div className="relative">
+          <div className="absolute inset-0 rounded-full bg-gradient-to-r from-violet-400 to-pink-400 blur-xl opacity-40 animate-pulse-glow" />
+          <div className="relative flex h-20 w-20 md:h-24 md:w-24 items-center justify-center rounded-full glass-card-strong animate-spin-slow">
+            <div className="flex h-14 w-14 md:h-16 md:w-16 items-center justify-center rounded-full bg-gradient-to-br from-indigo-400 via-purple-400 to-pink-400 shadow-lg">
+              <Sparkles className="h-7 w-7 md:h-8 md:w-8 text-white" />
+            </div>
+          </div>
+        </div>
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, delay: 0.1 }}
+      >
+        <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-violet-500">
+          PortalGo
+        </p>
+        <h1 className="text-3xl md:text-5xl lg:text-6xl font-bold text-violet-950 leading-tight mb-4">
+          Turn any travel video into a{" "}
+          <span className="text-shimmer">ready-to-go itinerary</span>
+        </h1>
+        <p className="text-base md:text-lg text-violet-700/80 max-w-2xl mx-auto mb-8 leading-relaxed">
+          Paste a TikTok, Instagram Reel, or YouTube Shorts link. PortalGo finds
+          the places, builds the route, and helps you open it in Google Maps.
+        </p>
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, delay: 0.2 }}
+        className="max-w-2xl mx-auto space-y-4"
+      >
+        <URLInput value={url} onChange={onUrlChange} error={urlError} />
+        <div className="flex flex-col sm:flex-row gap-3 justify-center">
+          <button
+            type="button"
+            onClick={onGenerate}
+            disabled={isGenerating}
+            className="btn-primary rounded-full px-8 py-3.5 text-base md:text-lg"
+          >
+            Generate Itinerary
+          </button>
+          <button
+            type="button"
+            onClick={onTryDemo}
+            disabled={isGenerating}
+            className="btn-secondary rounded-full px-8 py-3.5 text-base md:text-lg"
+          >
+            Try Demo
+          </button>
+        </div>
+      </motion.div>
+    </section>
+  );
+}
