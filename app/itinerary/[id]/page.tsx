@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { ItineraryCard } from "@/components/ItineraryCard";
-import { EditableDayPlan } from "@/components/EditableDayPlan";
+import { ItineraryBoard } from "@/components/ItineraryBoard";
 import { MapPreview } from "@/components/MapPreview";
 import { ExportButtons } from "@/components/ExportButtons";
+import { TimeEstimatePanel } from "@/components/TimeEstimatePanel";
+import { ExtractionDebugPanel } from "@/components/ExtractionDebugPanel";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { useItineraryEditor } from "@/hooks/useItineraryEditor";
 import { getItinerary } from "@/lib/itinerary-store";
+import { estimateItineraryTime, getMapRoutePlaces } from "@/lib/time-estimate";
 import type { Itinerary } from "@/lib/types";
 
 type ItineraryEditorViewProps = {
@@ -19,18 +22,44 @@ type ItineraryEditorViewProps = {
 
 function ItineraryEditorView({ initial }: ItineraryEditorViewProps) {
   const toast = useToast();
+  const [isFinalised, setIsFinalised] = useState(false);
+  const [showEstimates, setShowEstimates] = useState(false);
+
   const {
     itinerary,
     highlightedPlaceId,
     setHighlightedPlaceId,
     getPlacesForDay,
+    getHotelForDay,
     updatePlaceName,
     deletePlace,
     addPlace,
-    movePlace,
+    addActivity,
+    updateActivityDuration,
+    movePlaceToDay,
+    reorderWithinDay,
+    addDay,
+    setDayHotel,
   } = useItineraryEditor(initial);
 
-  const mapPlaces = itinerary.days.flatMap((day) => getPlacesForDay(day.day));
+  const timeEstimates = useMemo(
+    () => estimateItineraryTime(itinerary),
+    [itinerary]
+  );
+
+  const mapPlaces = useMemo(
+    () => getMapRoutePlaces(itinerary),
+    [itinerary]
+  );
+
+  const handleFinalise = () => {
+    setIsFinalised(true);
+    setShowEstimates(true);
+  };
+
+  const handleEditAgain = () => {
+    setIsFinalised(false);
+  };
 
   return (
     <>
@@ -39,29 +68,46 @@ function ItineraryEditorView({ initial }: ItineraryEditorViewProps) {
           <div className="lg:col-span-3 space-y-6">
             <ItineraryCard itinerary={itinerary} />
 
-            <div className="glass-card-strong rounded-2xl p-5 md:p-6 space-y-6">
+            {itinerary.extractionDebug && (
+              <ExtractionDebugPanel debug={itinerary.extractionDebug} />
+            )}
+
+            <div className="glass-card-strong rounded-2xl p-5 md:p-6 space-y-4">
               <h2 className="font-bold text-lg text-violet-950">Your route</h2>
-              {itinerary.days.map((dayPlan) => (
-                <EditableDayPlan
-                  key={dayPlan.day}
-                  day={dayPlan.day}
-                  places={getPlacesForDay(dayPlan.day)}
-                  highlightedPlaceId={highlightedPlaceId}
-                  onHighlight={setHighlightedPlaceId}
-                  onNameChange={updatePlaceName}
-                  onDelete={(placeId) => deletePlace(dayPlan.day, placeId)}
-                  onMove={(placeId, direction) =>
-                    movePlace(dayPlan.day, placeId, direction)
-                  }
-                  onAdd={(name) => addPlace(dayPlan.day, name)}
-                />
-              ))}
+              <ItineraryBoard
+                itinerary={itinerary}
+                highlightedPlaceId={highlightedPlaceId}
+                onHighlight={setHighlightedPlaceId}
+                onNameChange={updatePlaceName}
+                onDelete={deletePlace}
+                onAdd={addPlace}
+                onAddActivity={addActivity}
+                onUpdateDuration={updateActivityDuration}
+                onMovePlaceToDay={movePlaceToDay}
+                onReorderWithinDay={reorderWithinDay}
+                onAddDay={addDay}
+                onSetHotel={setDayHotel}
+                onClearHotel={(day) => setDayHotel(day, null)}
+                getPlacesForDay={getPlacesForDay}
+                getHotelForDay={getHotelForDay}
+                dragDisabled={false}
+              />
             </div>
+
+            <TimeEstimatePanel
+              estimates={timeEstimates}
+              isOpen={showEstimates}
+              isFinalised={isFinalised}
+              onFinalise={handleFinalise}
+              onEditAgain={handleEditAgain}
+            />
 
             <ExportButtons
               itinerary={itinerary}
               onCopyLinks={() => toast.show("Google Maps links copied!")}
-              onCopyShare={() => toast.show("Share link copied!")}
+              onCopyShare={() =>
+                toast.show("Share link saved — opens in this browser.")
+              }
             />
           </div>
 

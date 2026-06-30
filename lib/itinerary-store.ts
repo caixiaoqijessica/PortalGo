@@ -23,14 +23,35 @@ export function getItineraryFromSession(id: string): Itinerary | null {
   }
 }
 
+export function saveItineraryToLocal(itinerary: Itinerary): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(storageKey(itinerary.id), JSON.stringify(itinerary));
+}
+
+export function getItineraryFromLocal(id: string): Itinerary | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem(storageKey(id));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Itinerary;
+  } catch {
+    return null;
+  }
+}
+
+export function saveItineraryEverywhere(itinerary: Itinerary): void {
+  saveItineraryToSession(itinerary);
+  saveItineraryToLocal(itinerary);
+}
+
 // Persists mock (or future AI-generated) itinerary output locally and optionally to Supabase
 export async function saveItinerary(itinerary: Itinerary): Promise<void> {
-  saveItineraryToSession(itinerary);
+  saveItineraryEverywhere(itinerary);
   // TODO: When OpenAI/video parsing is wired, save enriched itinerary here before redirect
   try {
     await upsertItineraryToSupabase(itinerary);
   } catch {
-    // Supabase is optional for MVP — sessionStorage is enough for demo
+    // Supabase is optional for MVP — localStorage is enough for demo share links
   }
 }
 
@@ -38,10 +59,16 @@ export async function getItinerary(id: string): Promise<Itinerary | null> {
   const fromSession = getItineraryFromSession(id);
   if (fromSession) return fromSession;
 
+  const fromLocal = getItineraryFromLocal(id);
+  if (fromLocal) {
+    saveItineraryToSession(fromLocal);
+    return fromLocal;
+  }
+
   try {
     const fromSupabase = await fetchItineraryFromSupabase(id);
     if (fromSupabase) {
-      saveItineraryToSession(fromSupabase);
+      saveItineraryEverywhere(fromSupabase);
       return fromSupabase;
     }
   } catch {

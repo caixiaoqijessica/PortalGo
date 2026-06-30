@@ -42,13 +42,6 @@ export function detectCityFromUrl(url: string): CityKey | null {
   return null;
 }
 
-// TODO: Replace with Google Places API place IDs when NEXT_PUBLIC_GOOGLE_PLACES_API_KEY is configured
-export function buildGoogleMapsDirectionsUrl(places: Place[], destination?: string): string {
-  const query = places.map((p) => p.name).join(" to ");
-  const dest = destination ?? "travel itinerary";
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query.split(" to ")[0] ?? dest)}&waypoints=${encodeURIComponent(places.slice(1).map((p) => p.name).join("|"))}`;
-}
-
 export function buildGoogleMapsPlaceUrl(place: Place, destination?: string): string {
   if (place.lat != null && place.lng != null) {
     return `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`;
@@ -57,6 +50,31 @@ export function buildGoogleMapsPlaceUrl(place: Place, destination?: string): str
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(label)}`;
 }
 
-export function buildGoogleMapsSearchLinks(places: Place[], destination?: string): string {
-  return places.map((p) => buildGoogleMapsPlaceUrl(p, destination)).join("\n");
+export function buildGoogleMapsLegUrl(
+  from: Place,
+  to: Place,
+  destination?: string
+): string {
+  const origin =
+    from.lat != null && from.lng != null
+      ? `${from.lat},${from.lng}`
+      : encodeURIComponent(
+          destination ? `${from.name}, ${destination}` : from.name
+        );
+  const dest =
+    to.lat != null && to.lng != null
+      ? `${to.lat},${to.lng}`
+      : encodeURIComponent(
+          destination ? `${to.name}, ${destination}` : to.name
+        );
+  return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}`;
+}
+
+export function formatGoogleMapsPlaceLinks(
+  places: Place[],
+  destination?: string
+): string {
+  return places
+    .map((p) => `${p.name}\n${buildGoogleMapsPlaceUrl(p, destination)}`)
+    .join("\n\n");
 }

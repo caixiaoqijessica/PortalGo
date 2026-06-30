@@ -1,0 +1,294 @@
+import type { ProgressReporter } from "./generation-progress";
+import { needsVisionFallback } from "./vision-fallback";
+
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+export type TikTokContent = {
+  resolvedUrl: string;
+  description: string;
+  author?: string;
+  authorId?: string;
+  hashtags: string[];
+  musicTitle?: string;
+  onScreenText?: string;
+  sourceText: string;
+};
+
+function extractHashtags(text: string): string[] {
+  const matches = text.match(/#[\w\u0080-\uFFFF]+/g);
+  if (!matches) return [];
+  return [...new Set(matches.map((t) => t.slice(1)))];
+}
+
+function dig(obj: unknown, ...keys: string[]): unknown {
+  let current: unknown = obj;
+  for (const key of keys) {
+    if (current == null || typeof current !== "object") return undefined;
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
+}
+
+function itemStructFromUniversalData(data: unknown): Record<string, unknown> | null {
+  const fromDetail = dig(data, "__DEFAULT_SCOPE__", "webapp.video-detail", "itemInfo", "itemStruct");
+  if (fromDetail && typeof fromDetail === "object") {
+    return fromDetail as Record<string, unknown>;
+  }
+
+  const fromReflow = dig(
+    data,
+    "__DEFAULT_SCOPE__",
+    "webapp.reflow.video.detail",
+    "itemInfo",
+    "itemStruct"
+  );
+  if (fromReflow && typeof fromReflow === "object") {
+    return fromReflow as Record<string, unknown>;
+  }
+
+  return null;
+}
+
+function itemFromSigiState(data: unknown): Record<string, unknown> | null {
+  if (!data || typeof data !== "object") return null;
+  const itemModule = (data as Record<string, unknown>).ItemModule;
+  if (!itemModule || typeof itemModule !== "object") return null;
+  const first = Object.values(itemModule as Record<string, unknown>)[0];
+  if (first && typeof first === "object") {
+    return first as Record<string, unknown>;
+  }
+  return null;
+}
+
+function parseEmbeddedJson(html: string, id: string): unknown | null {
+  const pattern = new RegExp(
+    `<script[^>]+id="${id}"[^>]*>([\\s\\S]*?)</script>`,
+    "i"
+  );
+  const match = html.match(pattern);
+  if (!match?.[1]) return null;
+  try {
+    return JSON.parse(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+function parseSigiState(html: string): unknown | null {
+  const match = html.match(/<script[^>]*id="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/i);
+  if (!match?.[1]) return null;
+  try {
+    return JSON.parse(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+function buildSourceText(parts: {
+  description: string;
+  hashtags: string[];
+  author?: string;
+  musicTitle?: string;
+  oembedTitle?: string;
+  onScreenText?: string;
+}): string {
+  const blocks: string[] = [];
+
+  if (parts.oembedTitle?.trim()) {
+    blocks.push(`Title: ${parts.oembedTitle.trim()}`);
+  }
+  if (parts.author?.trim()) {
+    blocks.push(`Creator: @${parts.author.replace(/^@/, "")}`);
+  }
+  if (parts.description.trim()) {
+    blocks.push(`Caption:\n${parts.description.trim()}`);
+  }
+  if (parts.hashtags.length > 0) {
+    blocks.push(`Hashtags: ${parts.hashtags.map((h) => `#${h}`).join(" ")}`);
+  }
+  if (parts.musicTitle?.trim()) {
+    blocks.push(`Music: ${parts.musicTitle.trim()}`);
+  }
+  if (parts.onScreenText?.trim()) {
+    blocks.push(`On-screen text:\n${parts.onScreenText.trim()}`);
+  }
+
+  return blocks.join("\n\n");
+}
+
+async function appendVisionIfNeeded(
+  resolvedUrl: string,
+  caption: string,
+  captionHint: string,
+  onProgress?: ProgressReporter
+): Promise<string | undefined> {
+  if (!needsVisionFallback("tiktok", caption)) return undefined;
+
+  const { fetchVideoOnScreenText } = await import("./video-vision");
+  const result = await fetchVideoOnScreenText(
+    resolvedUrl,
+    captionHint,
+    onProgress
+  );
+  return result?.text;
+}
+
+async function fetchOembedTitle(videoUrl: string): Promise<string | undefined> {
+  try {
+    const endpoint = `https://www.tiktok.com/oembed?url=${encodeURIComponent(videoUrl)}`;
+    const response = await fetch(endpoint, {
+      headers: { Accept: "application/json" },
+      next: { revalidate: 0 },
+    });
+    if (!response.ok) return undefined;
+    const data = (await response.json()) as { title?: string; author_name?: string };
+    return data.title?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveTikTokUrl(videoUrl: string): Promise<string> {
+  const response = await fetch(videoUrl, {
+    redirect: "follow",
+    headers: {
+      "User-Agent": BROWSER_UA,
+      Accept: "text/html,application/xhtml+xml",
+      "Accept-Language": "en-US,en;q=0.9",
+    },
+    next: { revalidate: 0 },
+  });
+  return response.url || videoUrl;
+}
+
+export async function fetchTikTokContent(
+  videoUrl: string,
+  onProgress?: ProgressReporter
+): Promise<TikTokContent | null> {
+  if (!videoUrl.toLowerCase().includes("tiktok.com")) {
+    return null;
+  }
+
+  onProgress?.({
+    step: "caption",
+    message: "Reading TikTok caption…",
+    progress: 8,
+    detail: "Fetching video page and description",
+  });
+
+  const [resolvedUrl, oembedTitle] = await Promise.all([
+    resolveTikTokUrl(videoUrl),
+    fetchOembedTitle(videoUrl),
+  ]);
+
+  let html = "";
+  try {
+    const response = await fetch(resolvedUrl, {
+      headers: {
+        "User-Agent": BROWSER_UA,
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      next: { revalidate: 0 },
+    });
+    if (!response.ok) return null;
+    html = await response.text();
+  } catch {
+    return null;
+  }
+
+  const universal = parseEmbeddedJson(html, "__UNIVERSAL_DATA_FOR_REHYDRATION__");
+  const sigi = parseSigiState(html) ?? parseEmbeddedJson(html, "SIGI_STATE");
+
+  const item =
+    itemStructFromUniversalData(universal) ?? itemFromSigiState(sigi);
+
+  if (!item) {
+    const caption = oembedTitle ?? "";
+    const captionHint = caption;
+    const onScreenText = await appendVisionIfNeeded(
+      resolvedUrl,
+      caption,
+      captionHint,
+      onProgress
+    );
+
+    const sourceText = buildSourceText({
+      description: "",
+      hashtags: extractHashtags(oembedTitle ?? ""),
+      oembedTitle,
+      onScreenText,
+    });
+    return {
+      resolvedUrl,
+      description: "",
+      hashtags: extractHashtags(oembedTitle ?? ""),
+      onScreenText,
+      sourceText,
+    };
+  }
+
+  const description = String(item.desc ?? item.title ?? "").trim();
+  const author = String(
+    dig(item, "author", "uniqueId") ??
+      dig(item, "author", "nickname") ??
+      item.author ??
+      ""
+  ).trim();
+
+  const textExtra = Array.isArray(item.textExtra) ? item.textExtra : [];
+  const hashtagNames = textExtra
+    .map((t) => {
+      const entry = t as Record<string, unknown>;
+      if (entry.hashtagName) return String(entry.hashtagName);
+      return null;
+    })
+    .filter((h): h is string => Boolean(h));
+
+  const hashtags = [
+    ...new Set([...extractHashtags(description), ...hashtagNames]),
+  ];
+
+  const musicTitle = String(dig(item, "music", "title") ?? "").trim() || undefined;
+
+  onProgress?.({
+    step: "caption",
+    message: "Caption loaded",
+    progress: 18,
+    detail: description
+      ? `${description.slice(0, 80)}${description.length > 80 ? "…" : ""}`
+      : "Using video title",
+  });
+
+  const caption = description || oembedTitle || "";
+  const captionHint = [caption, oembedTitle, ...hashtags.map((h) => `#${h}`)]
+    .filter(Boolean)
+    .join(" ");
+
+  const onScreenText = await appendVisionIfNeeded(
+    resolvedUrl,
+    caption,
+    captionHint,
+    onProgress
+  );
+
+  const sourceText = buildSourceText({
+    description: caption,
+    hashtags,
+    author: author || undefined,
+    musicTitle,
+    oembedTitle,
+    onScreenText,
+  });
+
+  return {
+    resolvedUrl,
+    description: caption,
+    author: author || undefined,
+    hashtags,
+    musicTitle,
+    onScreenText,
+    sourceText,
+  };
+}

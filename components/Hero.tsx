@@ -2,12 +2,16 @@
 
 import { motion } from "framer-motion";
 import { Sparkles } from "lucide-react";
+import type { GenerationGoal } from "@/lib/types";
 import { URLInput } from "./URLInput";
+import { GoalSelector } from "./GoalSelector";
 
 type HeroProps = {
   url: string;
   onUrlChange: (value: string) => void;
   urlError: string | null;
+  goal: GenerationGoal;
+  onGoalChange: (goal: GenerationGoal) => void;
   onGenerate: () => void;
   onTryDemo: () => void;
   isGenerating: boolean;
@@ -17,10 +21,15 @@ export function Hero({
   url,
   onUrlChange,
   urlError,
+  goal,
+  onGoalChange,
   onGenerate,
   onTryDemo,
   isGenerating,
 }: HeroProps) {
+  const ctaLabel =
+    goal === "places" ? "Extract Places" : "Generate Itinerary";
+
   return (
     <section className="relative px-4 pt-12 pb-16 md:pt-20 md:pb-24 max-w-4xl mx-auto text-center">
       <motion.div
@@ -63,6 +72,7 @@ export function Hero({
         transition={{ duration: 0.6, delay: 0.2 }}
         className="max-w-2xl mx-auto space-y-4"
       >
+        <GoalSelector value={goal} onChange={onGoalChange} />
         <URLInput value={url} onChange={onUrlChange} error={urlError} />
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <button
@@ -71,7 +81,7 @@ export function Hero({
             disabled={isGenerating}
             className="btn-primary rounded-full px-8 py-3.5 text-base md:text-lg"
           >
-            Generate Itinerary
+            {ctaLabel}
           </button>
           <button
             type="button"

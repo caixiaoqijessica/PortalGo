@@ -1,0 +1,57 @@
+import type { GenerationGoal } from "./types";
+
+export type GenerationStepId =
+  | "caption"
+  | "vision"
+  | "extract"
+  | "geocode"
+  | "enrich"
+  | "finalize";
+
+export type GenerationProgressEvent = {
+  step: GenerationStepId;
+  message: string;
+  detail?: string;
+  progress: number;
+  subProgress?: { current: number; total: number };
+};
+
+export type ProgressReporter = (event: GenerationProgressEvent) => void;
+
+export type PipelineStepDef = {
+  id: GenerationStepId;
+  label: string;
+};
+
+export function getPipelineSteps(goal: GenerationGoal): PipelineStepDef[] {
+  return [
+    { id: "caption", label: "Read video caption" },
+    { id: "vision", label: "Read on-screen text" },
+    { id: "extract", label: "Extract place names" },
+    { id: "geocode", label: "Locate on map" },
+    { id: "enrich", label: "Fetch place details" },
+    {
+      id: "finalize",
+      label: goal === "places" ? "Prepare your list" : "Build itinerary",
+    },
+  ];
+}
+
+export function stepIndex(step: GenerationStepId): number {
+  const order: GenerationStepId[] = [
+    "caption",
+    "vision",
+    "extract",
+    "geocode",
+    "enrich",
+    "finalize",
+  ];
+  return order.indexOf(step);
+}
+
+import type { Itinerary } from "./types";
+
+export type StreamLine =
+  | { type: "progress"; event: GenerationProgressEvent }
+  | { type: "complete"; itinerary: Itinerary }
+  | { type: "error"; message: string };

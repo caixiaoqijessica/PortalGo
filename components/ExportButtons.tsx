@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Copy, ExternalLink, Link2, RotateCcw } from "lucide-react";
+import { Copy, Link2, RotateCcw } from "lucide-react";
 import type { Itinerary } from "@/lib/types";
-import {
-  buildGoogleMapsDirectionsUrl,
-  buildGoogleMapsSearchLinks,
-} from "@/lib/url-utils";
+import { formatGoogleMapsPlaceLinks } from "@/lib/url-utils";
+import { saveItineraryEverywhere } from "@/lib/itinerary-store";
+import { getDayRoutePlaces } from "@/lib/time-estimate";
 
 type ExportButtonsProps = {
   itinerary: Itinerary;
@@ -21,22 +20,16 @@ export function ExportButtons({
   onCopyShare,
 }: ExportButtonsProps) {
   const allPlaces = itinerary.days.flatMap((day) =>
-    day.placeIds
-      .map((id) => itinerary.places.find((p) => p.id === id))
-      .filter(Boolean)
-  ) as typeof itinerary.places;
+    getDayRoutePlaces(itinerary, day)
+  );
 
-  const handleOpenMaps = () => {
-    const url = buildGoogleMapsDirectionsUrl(
-      allPlaces,
-      itinerary.destination
-    );
-    window.open(url, "_blank", "noopener,noreferrer");
-  };
+  const uniquePlaces = allPlaces.filter(
+    (place, index, arr) => arr.findIndex((p) => p.id === place.id) === index
+  );
 
   const handleCopyLinks = async () => {
-    const links = buildGoogleMapsSearchLinks(
-      allPlaces,
+    const links = formatGoogleMapsPlaceLinks(
+      uniquePlaces,
       itinerary.destination
     );
     await navigator.clipboard.writeText(links);
@@ -44,22 +37,17 @@ export function ExportButtons({
   };
 
   const handleCopyShare = async () => {
+    saveItineraryEverywhere(itinerary);
     await navigator.clipboard.writeText(window.location.href);
     onCopyShare();
   };
 
   const buttons = [
     {
-      label: "Open in Google Maps",
-      icon: ExternalLink,
-      onClick: handleOpenMaps,
-      primary: true,
-    },
-    {
       label: "Copy Google Maps Search Links",
       icon: Copy,
       onClick: handleCopyLinks,
-      primary: false,
+      primary: true,
     },
     {
       label: "Copy Share Link",

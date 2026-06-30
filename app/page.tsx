@@ -1,15 +1,17 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Hero } from "@/components/Hero";
 import { HowItWorks } from "@/components/HowItWorks";
 import { LoadingPortal } from "@/components/LoadingPortal";
 import { DemoDestinationCard } from "@/components/DemoDestinationCard";
 import { DEMO_DESTINATIONS, DEMO_VIDEO_URLS } from "@/lib/mock-data";
-import { generateItinerary } from "@/lib/generate-itinerary";
+import { saveItinerary } from "@/lib/itinerary-store";
+import { streamGenerate } from "@/lib/generate-stream-client";
 import { isValidVideoUrl, normalizeVideoUrl } from "@/lib/url-utils";
-import type { CityKey } from "@/lib/types";
+import type { GenerationProgressEvent } from "@/lib/generation-progress";
+import type { CityKey, GenerationGoal } from "@/lib/types";
 
 const DEMO_URL = DEMO_VIDEO_URLS.tokyo;
 
@@ -20,31 +22,60 @@ export default function HomePage() {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [goal, setGoal] = useState<GenerationGoal>("itinerary");
   const [loading, setLoading] = useState(false);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
-
-  const startGeneration = useCallback(
-    async (videoUrl: string) => {
-      setPendingUrl(videoUrl);
-      setLoading(true);
-    },
-    []
+  const [progress, setProgress] = useState<GenerationProgressEvent | null>(
+    null
   );
 
-  const handleLoadingComplete = useCallback(async () => {
-    if (!pendingUrl) return;
+  const startGeneration = useCallback(async (videoUrl: string) => {
+    setPendingUrl(videoUrl);
+    setProgress({
+      step: "caption",
+      message: "Starting…",
+      progress: 0,
+    });
+    setLoading(true);
+  }, []);
 
-    try {
-      const itinerary = await generateItinerary(pendingUrl);
+  useEffect(() => {
+    if (!loading || !pendingUrl) return;
+
+    let cancelled = false;
+
+    async function run() {
+      const result = await streamGenerate(pendingUrl!, goal, (event) => {
+        if (!cancelled) setProgress(event);
+      });
+
+      if (cancelled) return;
+
+      if (!result.ok) {
+        setLoading(false);
+        setPendingUrl(null);
+        setProgress(null);
+        setUrlError(result.message);
+        return;
+      }
+
+      await saveItinerary(result.itinerary);
       setLoading(false);
       setPendingUrl(null);
-      router.push(`/itinerary/${itinerary.id}`);
-    } catch {
-      setLoading(false);
-      setPendingUrl(null);
-      setUrlError("Something went wrong — please try again.");
+      setProgress(null);
+      const path =
+        result.itinerary.goal === "places"
+          ? `/places/${result.itinerary.id}`
+          : `/itinerary/${result.itinerary.id}`;
+      router.push(path);
     }
-  }, [pendingUrl, router]);
+
+    run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, pendingUrl, goal, router]);
 
   const handleGenerate = () => {
     setUrlError(null);
@@ -80,6 +111,8 @@ export default function HomePage() {
           if (urlError) setUrlError(null);
         }}
         urlError={urlError}
+        goal={goal}
+        onGoalChange={setGoal}
         onGenerate={handleGenerate}
         onTryDemo={handleTryDemo}
         isGenerating={loading}
@@ -93,7 +126,7 @@ export default function HomePage() {
             Explore demo destinations
           </h2>
           <p className="mt-2 text-violet-600/80">
-            Jump into a sample itinerary — no link needed
+            Jump into a sample — no link needed
           </p>
         </div>
 
@@ -113,7 +146,12 @@ export default function HomePage() {
         PortalGo — open a portal into your next adventure ✨
       </footer>
 
-      <LoadingPortal open={loading} onComplete={handleLoadingComplete} />
+      <LoadingPortal
+        open={loading}
+        sessionKey={`${pendingUrl ?? "demo"}-${goal}`}
+        goal={goal}
+        progress={progress}
+      />
     </main>
   );
 }

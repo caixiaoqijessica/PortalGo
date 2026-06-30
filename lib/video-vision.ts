@@ -1,0 +1,126 @@
+import { mkdir, rm } from "fs/promises";
+import { join } from "path";
+import { tmpdir } from "os";
+import type { ProgressReporter } from "./generation-progress";
+import { isZhipuConfigured } from "./zhipu";
+import { downloadVideoMp4 } from "./video-download";
+import { extractVideoFrames } from "./video-frames";
+import { extractOnScreenTextFromFrames } from "./zhipu-vision";
+
+export type VisionResult = {
+  text: string;
+  frameCount: number;
+};
+
+function reportVision(
+  onProgress: ProgressReporter | undefined,
+  message: string,
+  progress: number,
+  detail?: string
+) {
+  onProgress?.({
+    step: "vision",
+    message,
+    detail,
+    progress,
+  });
+}
+
+export async function fetchVideoOnScreenText(
+  videoUrl: string,
+  contextHint: string | undefined,
+  onProgress?: ProgressReporter
+): Promise<VisionResult | null> {
+  if (!isZhipuConfigured()) return null;
+
+  const workDir = join(tmpdir(), `portalgo-vision-${Date.now()}`);
+  await mkdir(workDir, { recursive: true });
+
+  try {
+    reportVision(
+      onProgress,
+      "Downloading video for on-screen text…",
+      50,
+      "Extracting frames from video"
+    );
+
+    const videoPath = await downloadVideoMp4(videoUrl, workDir);
+    if (!videoPath) {
+      reportVision(
+        onProgress,
+        "Could not download video",
+        65,
+        "Skipping on-screen text"
+      );
+      return null;
+    }
+
+    reportVision(
+      onProgress,
+      "Extracting video frames…",
+      55,
+      "Sampling frames every 2 seconds"
+    );
+
+    const frames = await extractVideoFrames(videoPath, workDir);
+    if (frames.length === 0) {
+      reportVision(
+        onProgress,
+        "No frames extracted",
+        65,
+        "Skipping on-screen text"
+      );
+      return null;
+    }
+
+    reportVision(
+      onProgress,
+      "Reading on-screen text…",
+      60,
+      `${frames.length} frame(s) → vision model`
+    );
+
+    const text = await extractOnScreenTextFromFrames(frames, contextHint);
+    if (!text || text.length < 2) {
+      reportVision(
+        onProgress,
+        "No on-screen place names found",
+        65,
+        "Overlay text may be unreadable"
+      );
+      return null;
+    }
+
+    if (process.env.NODE_ENV === "development") {
+      console.log(
+        "[vision] on-screen text:",
+        text.slice(0, 500) + (text.length > 500 ? "…" : "")
+      );
+    }
+
+    reportVision(
+      onProgress,
+      "On-screen text captured",
+      68,
+      `${text.split("\n").length} line(s) found`
+    );
+
+    return { text, frameCount: frames.length };
+  } catch (err) {
+    if (process.env.NODE_ENV === "development") {
+      console.error(
+        "[vision] failed:",
+        err instanceof Error ? err.message : err
+      );
+    }
+    reportVision(
+      onProgress,
+      "On-screen text failed",
+      65,
+      err instanceof Error ? err.message : "Vision error"
+    );
+    return null;
+  } finally {
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
