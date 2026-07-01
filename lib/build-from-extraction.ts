@@ -40,7 +40,11 @@ async function resolveWhyVisit(
       : undefined;
 
   if (fromExtract) {
-    return { ...(details ?? {}), whyVisit: fromExtract };
+    return {
+      ...(details ?? {}),
+      whyVisit: fromExtract,
+      summarySource: "video",
+    };
   }
 
   if (!sourceText?.trim()) return details;
@@ -60,7 +64,11 @@ async function resolveWhyVisit(
   );
 
   if (!highlight) return details;
-  return { ...(details ?? {}), whyVisit: highlight };
+  return {
+    ...(details ?? {}),
+    whyVisit: highlight,
+    summarySource: "glm",
+  };
 }
 
 async function buildPlaces(

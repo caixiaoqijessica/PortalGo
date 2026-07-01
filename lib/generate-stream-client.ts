@@ -1,5 +1,5 @@
 import type { GenerationProgressEvent, StreamLine } from "./generation-progress";
-import type { GenerationGoal, Itinerary } from "./types";
+import type { Itinerary } from "./types";
 
 export type StreamGenerateResult =
   | { ok: true; itinerary: Itinerary }
@@ -7,13 +7,13 @@ export type StreamGenerateResult =
 
 export async function streamGenerate(
   videoUrl: string,
-  goal: GenerationGoal,
+  email: string,
   onProgress: (event: GenerationProgressEvent) => void
 ): Promise<StreamGenerateResult> {
   const response = await fetch("/api/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ videoUrl, goal }),
+    body: JSON.stringify({ videoUrl, email }),
   });
 
   if (!response.body) {

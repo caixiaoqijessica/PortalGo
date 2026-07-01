@@ -3,23 +3,20 @@
 import { Clock, DollarSign, ExternalLink, MapPin, Star } from "lucide-react";
 import type { Place } from "@/lib/types";
 import { displayPriceLabel, getPlaceDetails } from "@/lib/place-details";
+import { formatPlaceListLabel } from "@/lib/place-type-label";
 
 type ExtractedPlaceRowProps = {
   place: Place;
+  index: number;
   destination: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   onSelect?: () => void;
 };
 
-function confidenceColor(confidence: number): string {
-  if (confidence >= 90) return "bg-emerald-100 text-emerald-700";
-  if (confidence >= 85) return "bg-amber-100 text-amber-700";
-  return "bg-violet-100 text-violet-600";
-}
-
 export function ExtractedPlaceRow({
   place,
+  index,
   destination,
   checked,
   onCheckedChange,
@@ -28,6 +25,7 @@ export function ExtractedPlaceRow({
   const details = place.details ?? getPlaceDetails(place, destination);
   const isSearchLink = !details.officialWebsite;
   const priceLabel = displayPriceLabel(details);
+  const listLabel = formatPlaceListLabel(index, details.placeTypes);
 
   return (
     <div
@@ -71,28 +69,26 @@ export function ExtractedPlaceRow({
       <button
         type="button"
         onClick={onSelect}
-        className="w-full p-4 space-y-3 text-left cursor-pointer"
+        className="w-full p-4 space-y-3 cursor-pointer text-left"
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <h3 className="font-bold text-violet-950 text-lg">{place.name}</h3>
-          <div className="flex items-center gap-2 shrink-0">
-            <span
-              className={`text-xs font-semibold px-2 py-0.5 rounded-full ${confidenceColor(place.confidence)}`}
-            >
-              AI {place.confidence}%
-            </span>
-            {details.rating != null && (
-              <span className="flex items-center gap-1 text-sm text-amber-600 font-medium">
-                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                {details.rating}
-                {details.reviewCount != null && (
-                  <span className="text-violet-500 font-normal">
-                    ({details.reviewCount.toLocaleString()})
-                  </span>
-                )}
-              </span>
-            )}
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-violet-500 tracking-wide uppercase mb-1">
+              {listLabel}
+            </p>
+            <h3 className="font-bold text-violet-950 text-lg">{place.name}</h3>
           </div>
+          {details.rating != null && (
+            <span className="flex items-center gap-1 text-sm text-amber-600 font-medium shrink-0">
+              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+              {details.rating}
+              {details.reviewCount != null && (
+                <span className="text-violet-500 font-normal">
+                  ({details.reviewCount.toLocaleString()})
+                </span>
+              )}
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -128,9 +124,16 @@ export function ExtractedPlaceRow({
         </div>
 
         {details.whyVisit && (
-          <p className="text-sm text-violet-700/90 leading-relaxed">
-            {details.whyVisit}
-          </p>
+          <div className="space-y-1">
+            <p className="text-base text-violet-800 leading-relaxed">
+              {details.whyVisit}
+            </p>
+            {details.summaryAttribution && (
+              <p className="text-[11px] text-violet-400">
+                {details.summaryAttribution}
+              </p>
+            )}
+          </div>
         )}
 
         {details.officialWebsite && (

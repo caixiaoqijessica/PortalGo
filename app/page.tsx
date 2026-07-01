@@ -6,28 +6,55 @@ import { Hero } from "@/components/Hero";
 import { HowItWorks } from "@/components/HowItWorks";
 import { LoadingPortal } from "@/components/LoadingPortal";
 import { DemoDestinationCard } from "@/components/DemoDestinationCard";
+import { EMAIL_STORAGE_KEY } from "@/components/EmailGateInput";
 import { DEMO_DESTINATIONS, DEMO_VIDEO_URLS } from "@/lib/mock-data";
 import { saveItinerary } from "@/lib/itinerary-store";
 import { streamGenerate } from "@/lib/generate-stream-client";
+import { isValidEmail, normalizeEmail } from "@/lib/email-utils";
 import { isValidVideoUrl, normalizeVideoUrl } from "@/lib/url-utils";
 import type { GenerationProgressEvent } from "@/lib/generation-progress";
-import type { CityKey, GenerationGoal } from "@/lib/types";
+import type { CityKey } from "@/lib/types";
 
 const DEMO_URL = DEMO_VIDEO_URLS.tokyo;
 
 const INVALID_URL_MESSAGE =
   "That doesn't look like a video link — try a TikTok, Instagram Reel, or YouTube Shorts URL.";
 
+const INVALID_EMAIL_MESSAGE = "Please enter a valid email address.";
+
+async function saveLead(email: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const response = await fetch("/api/leads", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+
+  if (response.ok) return { ok: true };
+
+  try {
+    const data = (await response.json()) as { error?: string };
+    return { ok: false, message: data.error ?? "Could not save email" };
+  } catch {
+    return { ok: false, message: "Could not save email" };
+  }
+}
+
 export default function HomePage() {
   const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [urlError, setUrlError] = useState<string | null>(null);
-  const [goal, setGoal] = useState<GenerationGoal>("itinerary");
   const [loading, setLoading] = useState(false);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
   const [progress, setProgress] = useState<GenerationProgressEvent | null>(
     null
   );
+
+  useEffect(() => {
+    const stored = localStorage.getItem(EMAIL_STORAGE_KEY);
+    if (stored) setEmail(stored);
+  }, []);
 
   const startGeneration = useCallback(async (videoUrl: string) => {
     setPendingUrl(videoUrl);
@@ -45,9 +72,14 @@ export default function HomePage() {
     let cancelled = false;
 
     async function run() {
-      const result = await streamGenerate(pendingUrl!, goal, (event) => {
-        if (!cancelled) setProgress(event);
-      });
+      const normalizedEmail = normalizeEmail(email);
+      const result = await streamGenerate(
+        pendingUrl!,
+        normalizedEmail,
+        (event) => {
+          if (!cancelled) setProgress(event);
+        }
+      );
 
       if (cancelled) return;
 
@@ -63,11 +95,7 @@ export default function HomePage() {
       setLoading(false);
       setPendingUrl(null);
       setProgress(null);
-      const path =
-        result.itinerary.goal === "places"
-          ? `/places/${result.itinerary.id}`
-          : `/itinerary/${result.itinerary.id}`;
-      router.push(path);
+      router.push(`/places/${result.itinerary.id}`);
     }
 
     run();
@@ -75,44 +103,67 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [loading, pendingUrl, goal, router]);
+  }, [loading, pendingUrl, email, router]);
 
-  const handleGenerate = () => {
+  const validateAndPrepare = async (videoUrl: string): Promise<boolean> => {
     setUrlError(null);
-    const normalized = normalizeVideoUrl(url);
+    setEmailError(null);
 
-    if (!isValidVideoUrl(normalized)) {
-      setUrlError(INVALID_URL_MESSAGE);
-      return;
+    const normalizedEmail = normalizeEmail(email);
+    if (!isValidEmail(normalizedEmail)) {
+      setEmailError(INVALID_EMAIL_MESSAGE);
+      return false;
     }
 
-    startGeneration(normalized);
+    const normalizedUrl = normalizeVideoUrl(videoUrl);
+    if (!isValidVideoUrl(normalizedUrl)) {
+      setUrlError(INVALID_URL_MESSAGE);
+      return false;
+    }
+
+    const leadResult = await saveLead(normalizedEmail);
+    if (!leadResult.ok) {
+      setEmailError(leadResult.message);
+      return false;
+    }
+
+    localStorage.setItem(EMAIL_STORAGE_KEY, normalizedEmail);
+    await startGeneration(normalizedUrl);
+    return true;
+  };
+
+  const handleGenerate = () => {
+    void validateAndPrepare(url);
   };
 
   const handleTryDemo = () => {
     setUrl(DEMO_URL);
     setUrlError(null);
-    startGeneration(DEMO_URL);
+    void validateAndPrepare(DEMO_URL);
   };
 
   const handleDemoCard = (city: CityKey) => {
     const demoUrl = DEMO_VIDEO_URLS[city];
     setUrl(demoUrl);
     setUrlError(null);
-    startGeneration(demoUrl);
+    void validateAndPrepare(demoUrl);
   };
 
   return (
     <main className="flex-1">
       <Hero
+        email={email}
+        onEmailChange={(v) => {
+          setEmail(v);
+          if (emailError) setEmailError(null);
+        }}
+        emailError={emailError}
         url={url}
         onUrlChange={(v) => {
           setUrl(v);
           if (urlError) setUrlError(null);
         }}
         urlError={urlError}
-        goal={goal}
-        onGoalChange={setGoal}
         onGenerate={handleGenerate}
         onTryDemo={handleTryDemo}
         isGenerating={loading}
@@ -148,8 +199,7 @@ export default function HomePage() {
 
       <LoadingPortal
         open={loading}
-        sessionKey={`${pendingUrl ?? "demo"}-${goal}`}
-        goal={goal}
+        sessionKey={pendingUrl ?? "demo"}
         progress={progress}
       />
     </main>

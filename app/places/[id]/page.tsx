@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ExternalLink, MapPin, RotateCcw } from "lucide-react";
-import { ExtractionDebugPanel } from "@/components/ExtractionDebugPanel";
 import { ExtractedPlaceRow } from "@/components/ExtractedPlaceRow";
 import { GoogleMapsExportModal } from "@/components/GoogleMapsExportModal";
 import { MapPreview } from "@/components/MapPreview";
@@ -132,10 +131,6 @@ export default function PlacesPage() {
           </a>
         </div>
 
-        {loaded.extractionDebug && (
-          <ExtractionDebugPanel debug={loaded.extractionDebug} />
-        )}
-
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-semibold text-violet-700">
             {places.length} place{places.length !== 1 ? "s" : ""} found
@@ -151,10 +146,11 @@ export default function PlacesPage() {
 
         <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-6 lg:gap-8">
           <div className="space-y-3">
-            {places.map((place) => (
+            {places.map((place, index) => (
               <ExtractedPlaceRow
                 key={place.id}
                 place={place}
+                index={index}
                 destination={loaded.destination}
                 checked={checkedIds.has(place.id)}
                 onCheckedChange={(checked) => togglePlace(place.id, checked)}

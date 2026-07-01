@@ -2,33 +2,33 @@
 
 import { motion } from "framer-motion";
 import { Sparkles } from "lucide-react";
-import type { GenerationGoal } from "@/lib/types";
+import { EmailGateInput } from "./EmailGateInput";
 import { URLInput } from "./URLInput";
-import { GoalSelector } from "./GoalSelector";
 
 type HeroProps = {
+  email: string;
+  onEmailChange: (value: string) => void;
+  emailError: string | null;
   url: string;
   onUrlChange: (value: string) => void;
   urlError: string | null;
-  goal: GenerationGoal;
-  onGoalChange: (goal: GenerationGoal) => void;
   onGenerate: () => void;
   onTryDemo: () => void;
   isGenerating: boolean;
 };
 
 export function Hero({
+  email,
+  onEmailChange,
+  emailError,
   url,
   onUrlChange,
   urlError,
-  goal,
-  onGoalChange,
   onGenerate,
   onTryDemo,
   isGenerating,
 }: HeroProps) {
-  const ctaLabel =
-    goal === "places" ? "Extract Places" : "Generate Itinerary";
+  const canGenerate = email.trim().length > 0 && !isGenerating;
 
   return (
     <section className="relative px-4 pt-12 pb-16 md:pt-20 md:pb-24 max-w-4xl mx-auto text-center">
@@ -58,11 +58,12 @@ export function Hero({
         </p>
         <h1 className="text-3xl md:text-5xl lg:text-6xl font-bold text-violet-950 leading-tight mb-4">
           Turn any travel video into a{" "}
-          <span className="text-shimmer">ready-to-go itinerary</span>
+          <span className="text-shimmer">Google Maps place list</span>
         </h1>
         <p className="text-base md:text-lg text-violet-700/80 max-w-2xl mx-auto mb-8 leading-relaxed">
           Paste a TikTok, Instagram Reel, or YouTube Shorts link. PortalGo finds
-          the places, builds the route, and helps you open it in Google Maps.
+          the places, enriches them with photos and hours, and helps you save
+          them to Google Maps.
         </p>
       </motion.div>
 
@@ -72,22 +73,26 @@ export function Hero({
         transition={{ duration: 0.6, delay: 0.2 }}
         className="max-w-2xl mx-auto space-y-4"
       >
-        <GoalSelector value={goal} onChange={onGoalChange} />
+        <EmailGateInput
+          value={email}
+          onChange={onEmailChange}
+          error={emailError}
+        />
         <URLInput value={url} onChange={onUrlChange} error={urlError} />
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <button
             type="button"
             onClick={onGenerate}
-            disabled={isGenerating}
-            className="btn-primary rounded-full px-8 py-3.5 text-base md:text-lg"
+            disabled={!canGenerate}
+            className="btn-primary rounded-full px-8 py-3.5 text-base md:text-lg disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {ctaLabel}
+            Extract Places
           </button>
           <button
             type="button"
             onClick={onTryDemo}
-            disabled={isGenerating}
-            className="btn-secondary rounded-full px-8 py-3.5 text-base md:text-lg"
+            disabled={!canGenerate}
+            className="btn-secondary rounded-full px-8 py-3.5 text-base md:text-lg disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Try Demo
           </button>

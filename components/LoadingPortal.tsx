@@ -141,7 +141,7 @@ function LoadingPortalContent({
 export function LoadingPortal({
   open,
   sessionKey,
-  goal = "itinerary",
+  goal = "places",
   progress,
 }: LoadingPortalProps) {
   return (

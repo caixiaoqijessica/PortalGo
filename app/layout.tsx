@@ -10,9 +10,9 @@ const outfit = Outfit({
 });
 
 export const metadata: Metadata = {
-  title: "PortalGo — Turn travel videos into itineraries",
+  title: "PortalGo — Turn travel videos into Google Maps lists",
   description:
-    "Paste a TikTok, Instagram Reel, or YouTube Shorts link. PortalGo finds the places, builds the route, and helps you open it in Google Maps.",
+    "Paste a TikTok, Instagram Reel, or YouTube Shorts link. PortalGo finds the places, enriches them with photos and hours, and helps you save them to Google Maps.",
 };
 
 export default function RootLayout({

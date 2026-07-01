@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ClipboardPaste, MapPin, Route } from "lucide-react";
+import { ClipboardPaste, MapPin, Share2 } from "lucide-react";
 
 const STEPS = [
   {
@@ -17,9 +17,9 @@ const STEPS = [
     color: "from-violet-400 to-purple-400",
   },
   {
-    icon: Route,
-    title: "Get a Google Maps-ready itinerary",
-    description: "Edit your route, then open it in Maps or share with friends.",
+    icon: Share2,
+    title: "Save to Google Maps",
+    description: "Pick your favorites and export them to Google Maps in one tap.",
     color: "from-pink-400 to-rose-400",
   },
 ];

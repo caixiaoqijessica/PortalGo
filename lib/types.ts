@@ -11,6 +11,13 @@ export type PlaceDetails = {
   officialWebsite?: string;
   photoUrl?: string;
   placeTypes?: string[];
+  summarySource?:
+    | "google_reviews"
+    | "google_generative"
+    | "google_editorial"
+    | "video"
+    | "glm";
+  summaryAttribution?: string;
   /** @deprecated use priceLabel */
   ticketPrice?: string;
 };

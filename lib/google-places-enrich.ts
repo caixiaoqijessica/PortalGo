@@ -22,6 +22,8 @@ const DURATION_BY_TYPE: Record<string, number> = {
   shopping_mall: 120,
 };
 
+type LocalizedText = { text?: string; languageCode?: string };
+
 type GooglePlace = {
   id?: string;
   displayName?: { text?: string };
@@ -35,9 +37,23 @@ type GooglePlace = {
     openNow?: boolean;
   };
   editorialSummary?: { text?: string };
-  generativeSummary?: { overview?: { text?: string } };
+  generativeSummary?: {
+    overview?: LocalizedText;
+    description?: LocalizedText;
+    disclosureText?: LocalizedText;
+  };
+  reviewSummary?: {
+    text?: LocalizedText;
+    disclosureText?: LocalizedText;
+  };
   reviews?: { text?: { text?: string } }[];
   photos?: { name?: string }[];
+};
+
+type WhyVisitResult = {
+  whyVisit?: string;
+  summarySource?: PlaceDetails["summarySource"];
+  summaryAttribution?: string;
 };
 
 function getPlacesApiKey(): string | null {
@@ -54,7 +70,7 @@ export function isGooglePlacesConfigured(): boolean {
 
 export function formatPriceLabel(
   priceLevel?: number,
-  types?: string[]
+  _types?: string[]
 ): string {
   if (priceLevel == null) return "—";
   if (priceLevel === 0) return "Free";
@@ -99,12 +115,74 @@ function estimateDuration(types?: string[]): number | undefined {
   return undefined;
 }
 
-function reviewHighlight(place: GooglePlace): string | undefined {
-  for (const review of place.reviews ?? []) {
-    const text = review.text?.text?.trim();
-    if (text && text.length >= 40 && text.length <= 280) return text;
+function geminiAttribution(place: GooglePlace): string | undefined {
+  return (
+    place.reviewSummary?.disclosureText?.text?.trim() ||
+    place.generativeSummary?.disclosureText?.text?.trim() ||
+    undefined
+  );
+}
+
+function resolveWhyVisitFromGoogle(
+  place: GooglePlace,
+  fallbackWhyVisit?: string,
+  placeName?: string,
+  destination?: string
+): WhyVisitResult {
+  const candidates: {
+    text?: string;
+    source: PlaceDetails["summarySource"];
+    attribution?: string;
+  }[] = [
+    {
+      text: place.reviewSummary?.text?.text?.trim(),
+      source: "google_reviews",
+      attribution: geminiAttribution(place),
+    },
+    {
+      text: place.generativeSummary?.description?.text?.trim(),
+      source: "google_generative",
+      attribution: geminiAttribution(place),
+    },
+    {
+      text: place.editorialSummary?.text?.trim(),
+      source: "google_editorial",
+    },
+    {
+      text: place.generativeSummary?.overview?.text?.trim(),
+      source: "google_generative",
+      attribution: geminiAttribution(place),
+    },
+    {
+      text: fallbackWhyVisit,
+      source: "video",
+    },
+  ];
+
+  for (const candidate of candidates) {
+    const text = candidate.text?.trim();
+    if (!text || isGenericWhyVisit(text, placeName, destination)) continue;
+
+    return {
+      whyVisit: text,
+      summarySource: candidate.source,
+      ...(candidate.attribution
+        ? { summaryAttribution: candidate.attribution }
+        : {}),
+    };
   }
-  return undefined;
+
+  const reviewSnippet = pickBestWhyVisit(
+    [(place.reviews ?? []).map((r) => r.text?.text?.trim()).find(Boolean)],
+    placeName,
+    destination
+  );
+
+  if (reviewSnippet) {
+    return { whyVisit: reviewSnippet, summarySource: "google_reviews" };
+  }
+
+  return {};
 }
 
 function buildPhotoUrl(photoName: string, apiKey: string): string {
@@ -121,15 +199,8 @@ function mapGooglePlaceToDetails(
   const types = place.types ?? [];
   const priceLevel = parsePriceLevel(place.priceLevel);
   const hours = formatOpeningHours(place);
-  const editorial =
-    place.editorialSummary?.text?.trim() ||
-    place.generativeSummary?.overview?.text?.trim();
-
-  const whyVisit = pickBestWhyVisit(
-    [editorial, fallbackWhyVisit, reviewHighlight(place)],
-    placeName,
-    destination
-  );
+  const { whyVisit, summarySource, summaryAttribution } =
+    resolveWhyVisitFromGoogle(place, fallbackWhyVisit, placeName, destination);
 
   const photoName = place.photos?.[0]?.name;
   const duration = estimateDuration(types);
@@ -148,6 +219,8 @@ function mapGooglePlaceToDetails(
       : { priceLabel: "—" }),
     ...(duration != null ? { typicalDurationMinutes: duration } : {}),
     ...(whyVisit ? { whyVisit } : {}),
+    ...(summarySource ? { summarySource } : {}),
+    ...(summaryAttribution ? { summaryAttribution } : {}),
     ...(place.websiteUri ? { officialWebsite: place.websiteUri } : {}),
     ...(photoName ? { photoUrl: buildPhotoUrl(photoName, apiKey) } : {}),
     ...(types.length ? { placeTypes: types } : {}),
@@ -173,7 +246,7 @@ export async function fetchGooglePlaceDetails(
         "Content-Type": "application/json",
         "X-Goog-Api-Key": apiKey,
         "X-Goog-FieldMask":
-          "places.id,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel,places.editorialSummary,places.generativeSummary,places.reviews,places.photos,places.websiteUri,places.types",
+          "places.id,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel,places.editorialSummary,places.generativeSummary,places.reviewSummary,places.reviews,places.photos,places.websiteUri,places.types",
       },
       body: JSON.stringify({
         textQuery,
