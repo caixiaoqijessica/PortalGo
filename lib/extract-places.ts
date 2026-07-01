@@ -1,5 +1,6 @@
 import type { GenerationGoal } from "./types";
 import type { VideoContext } from "./video-context";
+import { isUnknownLocation } from "./places-list-title";
 import {
   isZhipuConfigured,
   parseJsonFromModel,
@@ -86,6 +87,7 @@ CRITICAL RULES — NO HALLUCINATION:
 - NEVER write only "a bar in Tokyo" or "Venue Name in City" — include a concrete hook (vibe, dish, view, why the creator picked it).
 - Only infer from themes present in the source; do not invent specific dishes, awards, or facts not supported by the text.
 - If no real place names exist in the source, return "places": [] and destination from hashtags/city hints only.
+- If the city or region is unclear, set "destination" to "" (empty string). NEVER use the literal word "Unknown".
 ${itineraryRules}`;
 }
 
@@ -223,11 +225,16 @@ function normalizeExtraction(
     );
   }
 
-  const destination = String(data.destination ?? "Unknown").trim() || "Unknown";
+  const rawDestination = String(data.destination ?? "").trim();
+  const destination = isUnknownLocation(rawDestination) ? "" : rawDestination;
   const country = String(data.country ?? destination).trim() || destination;
+  const rawTitle = String(data.title ?? "").trim();
   const title =
-    String(data.title ?? `Places from ${destination}`).trim() ||
-    `Places from ${destination}`;
+    rawTitle && !/unknown/i.test(rawTitle)
+      ? rawTitle
+      : destination
+        ? `${destination} trip`
+        : "Trip";
 
   let days: ExtractedDay[] = [];
 

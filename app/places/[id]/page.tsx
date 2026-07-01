@@ -9,6 +9,10 @@ import { GoogleMapsExportModal } from "@/components/GoogleMapsExportModal";
 import { MapPreview } from "@/components/MapPreview";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { getItinerary } from "@/lib/itinerary-store";
+import {
+  isUnknownLocation,
+  resolvePlacesPageTitle,
+} from "@/lib/places-list-title";
 import type { Itinerary, Place } from "@/lib/types";
 
 function attractionPlaces(places: Place[]): Place[] {
@@ -81,6 +85,11 @@ export default function PlacesPage() {
     });
   };
 
+  const pageTitle = useMemo(
+    () => (loaded ? resolvePlacesPageTitle(loaded) : ""),
+    [loaded]
+  );
+
   if (loading) {
     return (
       <main className="flex-1 flex items-center justify-center min-h-[50vh]">
@@ -110,16 +119,18 @@ export default function PlacesPage() {
 
   return (
     <main className="flex-1 pb-28">
-      <div className="max-w-7xl mx-auto px-4 md:px-8 pt-8 space-y-6">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-8 space-y-6">
         <div className="glass-card-strong rounded-2xl p-5 md:p-6 space-y-3">
           <div className="flex items-center gap-2 text-violet-500 text-sm font-semibold">
             <MapPin className="h-4 w-4" />
             Extracted places
           </div>
           <h1 className="text-2xl md:text-3xl font-bold text-violet-950">
-            {loaded.title}
+            {pageTitle}
           </h1>
-          <p className="text-violet-600">{loaded.destination}</p>
+          {!isUnknownLocation(loaded.destination) && (
+            <p className="text-violet-600">{loaded.destination}</p>
+          )}
           <a
             href={loaded.videoUrl}
             target="_blank"
@@ -144,8 +155,7 @@ export default function PlacesPage() {
           </button>
         </div>
 
-        <div className="overflow-x-auto -mx-4 px-4 md:-mx-8 md:px-8 pb-1">
-          <div className="grid grid-cols-[1.15fr_0.85fr] gap-6 lg:gap-8 min-w-[80rem]">
+        <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-6 lg:gap-8">
             <div className="space-y-3 min-w-0">
               {places.map((place, index) => (
                 <ExtractedPlaceRow
@@ -160,7 +170,7 @@ export default function PlacesPage() {
               ))}
             </div>
 
-            <div className="sticky top-8 h-fit space-y-4 min-w-0">
+            <div className="lg:sticky lg:top-8 h-fit space-y-4 min-w-0">
             <MapPreview
               places={places}
               destination={loaded.destination}
@@ -175,12 +185,11 @@ export default function PlacesPage() {
                 Start Over
               </Link>
             </div>
-          </div>
         </div>
       </div>
 
-      <div className="fixed bottom-0 inset-x-0 z-40 border-t border-violet-200/60 bg-white/90 backdrop-blur-md px-4 py-4">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div className="fixed bottom-0 inset-x-0 z-40 border-t border-violet-200/60 bg-white/90 backdrop-blur-md py-4">
+        <div className="max-w-6xl mx-auto px-4 md:px-6 flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-sm font-semibold text-violet-800">
             {selectedPlaces.length} selected
           </p>
@@ -200,7 +209,7 @@ export default function PlacesPage() {
         onClose={() => setExportOpen(false)}
         places={selectedPlaces}
         destination={loaded.destination}
-        listName={loaded.title}
+        listName={pageTitle}
         onSuccess={(msg) => toast.show(msg)}
       />
 

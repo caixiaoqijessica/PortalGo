@@ -4,6 +4,10 @@ import { geocodePlaceName } from "./geocode-place";
 import { fetchGooglePlaceDetails, isGenericWhyVisit } from "./google-places-enrich";
 import { generatePlaceHighlight } from "./place-highlight";
 import { enrichPlaces } from "./place-details";
+import {
+  formatPlacesListTitle,
+  geocodeDestination,
+} from "./places-list-title";
 import type { DayPlan, GenerationGoal, Itinerary, Place, PlaceDetails } from "./types";
 import type { ProgressReporter } from "./generation-progress";
 
@@ -73,12 +77,13 @@ async function resolveWhyVisit(
 
 async function buildPlaces(
   extraction: ExtractionResult,
-  destination: string,
+  destination: string | undefined,
   onProgress?: ProgressReporter
 ): Promise<Place[]> {
   const places: Place[] = [];
   const total = extraction.places.length;
   const sourceText = extraction.sourceText;
+  const destLabel = destination ?? "";
 
   for (let i = 0; i < extraction.places.length; i++) {
     const extracted = extraction.places[i];
@@ -96,7 +101,7 @@ async function buildPlaces(
 
     const videoWhyVisit =
       extracted.whyVisit &&
-      !isGenericWhyVisit(extracted.whyVisit, extracted.name, destination)
+      !isGenericWhyVisit(extracted.whyVisit, extracted.name, destLabel)
         ? extracted.whyVisit
         : undefined;
 
@@ -117,7 +122,7 @@ async function buildPlaces(
         extracted.name,
         coords.lat,
         coords.lng,
-        destination,
+        destLabel,
         videoWhyVisit
       );
 
@@ -128,7 +133,7 @@ async function buildPlaces(
 
     details = await resolveWhyVisit(
       extracted,
-      destination,
+      destLabel,
       sourceText,
       details,
       onProgress
@@ -143,7 +148,7 @@ async function buildPlaces(
     });
   }
 
-  return enrichPlaces(places, destination);
+  return enrichPlaces(places, destLabel);
 }
 
 function buildDays(
@@ -196,15 +201,22 @@ export async function buildItineraryFromExtraction(
   extraction: ExtractionResult,
   videoUrl: string,
   goal: GenerationGoal,
-  onProgress?: ProgressReporter
+  onProgress?: ProgressReporter,
+  videoTitle?: string
 ): Promise<Itinerary> {
   const destination = extraction.destination;
-  const places = await buildPlaces(extraction, destination, onProgress);
+  const geocodeHint = geocodeDestination(destination);
+  const places = await buildPlaces(extraction, geocodeHint, onProgress);
   const days = buildDays(extraction, places, goal);
 
   const title =
     goal === "places"
-      ? `Places from ${destination}`
+      ? formatPlacesListTitle({
+          placeCount: places.length,
+          destination,
+          videoTitle,
+          extractionTitle: extraction.title,
+        })
       : extraction.title;
 
   return {

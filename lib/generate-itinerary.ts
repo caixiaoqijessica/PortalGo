@@ -6,6 +6,7 @@ import {
 } from "./mock-data";
 import { buildItineraryFromExtraction } from "./build-from-extraction";
 import { extractPlacesFromVideo } from "./extract-places";
+import { formatPlacesListTitle } from "./places-list-title";
 import type { ProgressReporter } from "./generation-progress";
 import type { CityKey, GenerationGoal, Itinerary } from "./types";
 import { detectCityFromUrl, normalizeVideoUrl } from "./url-utils";
@@ -35,13 +36,17 @@ async function generateFromMock(
   });
 
   if (goal === "places") {
+    const mockPlaces = template.places.map((p) => ({ ...p }));
     const id = uuidv4();
     return {
       id,
       destination: template.destination,
-      title: `Places from ${template.destination}`,
+      title: formatPlacesListTitle({
+        placeCount: mockPlaces.length,
+        destination: template.destination,
+      }),
       videoUrl: normalizedUrl,
-      places: template.places.map((p) => ({ ...p })),
+      places: mockPlaces,
       days: [],
       createdAt: new Date().toISOString(),
       goal: "places",
@@ -88,7 +93,8 @@ export async function generateFromVideo(
     extraction,
     normalizedUrl,
     goal,
-    onProgress
+    onProgress,
+    context.title
   );
 
   onProgress?.({
