@@ -57,7 +57,7 @@ export function MapPreview({
         <span className="text-xs text-violet-500 font-medium">{destination}</span>
       </div>
 
-      <div className="relative aspect-[4/3] md:aspect-[5/4] min-h-[320px] xl:min-h-[520px]">
+      <div className="relative aspect-[5/4] min-h-[520px]">
         {placesWithCoords.length === 0 ? (
           <div className="absolute inset-0 flex items-center justify-center bg-violet-50/50 text-violet-500 text-sm px-4 text-center">
             Places will appear on the map once coordinates are available.

@@ -144,35 +144,37 @@ export default function PlacesPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-6 lg:gap-8">
-          <div className="space-y-3">
-            {places.map((place, index) => (
-              <ExtractedPlaceRow
-                key={place.id}
-                place={place}
-                index={index}
-                destination={loaded.destination}
-                checked={checkedIds.has(place.id)}
-                onCheckedChange={(checked) => togglePlace(place.id, checked)}
-                onSelect={() => setHighlightedPlaceId(place.id)}
-              />
-            ))}
-          </div>
+        <div className="overflow-x-auto -mx-4 px-4 md:-mx-8 md:px-8 pb-1">
+          <div className="grid grid-cols-[1.15fr_0.85fr] gap-6 lg:gap-8 min-w-[80rem]">
+            <div className="space-y-3 min-w-0">
+              {places.map((place, index) => (
+                <ExtractedPlaceRow
+                  key={place.id}
+                  place={place}
+                  index={index}
+                  destination={loaded.destination}
+                  checked={checkedIds.has(place.id)}
+                  onCheckedChange={(checked) => togglePlace(place.id, checked)}
+                  onSelect={() => setHighlightedPlaceId(place.id)}
+                />
+              ))}
+            </div>
 
-          <div className="lg:sticky lg:top-8 h-fit space-y-4">
+            <div className="sticky top-8 h-fit space-y-4 min-w-0">
             <MapPreview
               places={places}
               destination={loaded.destination}
               highlightedPlaceId={highlightedPlaceId}
               onPinClick={setHighlightedPlaceId}
             />
-            <Link
-              href="/"
-              className="flex items-center justify-center gap-2 w-full rounded-xl px-4 py-3 text-sm font-semibold text-violet-600 hover:text-violet-800 hover:bg-white/50 transition-colors"
-            >
-              <RotateCcw className="h-4 w-4" />
-              Start Over
-            </Link>
+              <Link
+                href="/"
+                className="flex items-center justify-center gap-2 w-full rounded-xl px-4 py-3 text-sm font-semibold text-violet-600 hover:text-violet-800 hover:bg-white/50 transition-colors"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Start Over
+              </Link>
+            </div>
           </div>
         </div>
       </div>
