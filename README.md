@@ -69,6 +69,7 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `GOOGLE_PLACES_API_KEY` | Server-side Places API (New) for photos, hours, ratings — falls back to public key |
 | `NEXT_PUBLIC_SUPABASE_URL` | Optional: persist place lists for share links |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional: Supabase client auth |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Google Analytics 4 measurement ID (e.g. `G-ZZVJ9PXLP8`) |
 
 ## Deploy on Vercel
 
