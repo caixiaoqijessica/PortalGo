@@ -1,6 +1,7 @@
 import type { GenerationGoal } from "./types";
 import type { VideoContext } from "./video-context";
 import { isUnknownLocation } from "./places-list-title";
+import { PipelineError } from "./observability/error-codes";
 import {
   isZhipuConfigured,
   parseJsonFromModel,
@@ -207,6 +208,7 @@ function normalizeExtraction(
     })
     .filter((p): p is ExtractedPlace => p !== null);
 
+  const candidateCount = places.length;
   places = sortByOrder(filterHallucinatedPlaces(places, sourceText));
 
   // Deduplicate by normalized name, keep first (lowest order)
@@ -219,9 +221,11 @@ function normalizeExtraction(
   });
 
   if (places.length === 0) {
-    throw new Error(
-      "No place names were found in the video caption or description. " +
-        "Try a video where bar/venue names are written in the TikTok caption, or paste a link with a fuller description."
+    // Distinguish "the model found nothing" from "everything it found was filtered out".
+    throw new PipelineError(
+      "NO_PLACES_FOUND",
+      "extract",
+      `${candidateCount} candidate(s) from the model, 0 kept after hallucination filter`
     );
   }
 
@@ -284,15 +288,18 @@ export async function extractPlacesFromVideo(
   goal: GenerationGoal
 ): Promise<ExtractionResult> {
   if (!isZhipuConfigured()) {
-    throw new Error(
-      "ZHIPU_API_KEY is not configured. Add it to .env.local and restart the dev server."
+    throw new PipelineError(
+      "LLM_NOT_CONFIGURED",
+      "extract",
+      "ZHIPU_API_KEY is not configured."
     );
   }
 
   if (context.contentRichness === "minimal" && !context.hasOnScreenText) {
-    throw new Error(
-      "Could not read enough text from this video (no caption or on-screen text). " +
-        "Try a video with place names in the caption or visible on screen."
+    throw new PipelineError(
+      "INSUFFICIENT_SOURCE_TEXT",
+      "extract",
+      `platform=${context.platform}, source text ${context.sourceText.trim().length} chars`
     );
   }
 
@@ -304,6 +311,16 @@ export async function extractPlacesFromVideo(
     { temperature: 0.1, jsonMode: true }
   );
 
-  const parsed = parseJsonFromModel(content);
+  let parsed: unknown;
+  try {
+    parsed = parseJsonFromModel(content);
+  } catch (err) {
+    throw new PipelineError(
+      "LLM_BAD_JSON",
+      "extract",
+      err instanceof Error ? err.message : "unparseable model output",
+      { cause: err }
+    );
+  }
   return normalizeExtraction(parsed, goal, context.sourceText);
 }

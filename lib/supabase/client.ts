@@ -21,11 +21,15 @@ export async function upsertItineraryToSupabase(itinerary: Itinerary): Promise<v
   const supabase = getSupabaseClient();
   if (!supabase) return;
 
-  await supabase.from("itineraries").upsert({
+  // supabase-js reports failures through `error`; it does not throw.
+  const { error } = await supabase.from("itineraries").upsert({
     id: itinerary.id,
     payload: itinerary,
     created_at: itinerary.createdAt,
   });
+  if (error) {
+    throw new Error(`itineraries upsert failed: ${error.message}`);
+  }
 }
 
 export async function fetchItineraryFromSupabase(id: string): Promise<Itinerary | null> {

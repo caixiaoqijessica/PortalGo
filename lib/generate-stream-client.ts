@@ -3,18 +3,35 @@ import type { Itinerary } from "./types";
 
 export type StreamGenerateResult =
   | { ok: true; itinerary: Itinerary }
-  | { ok: false; message: string };
+  | { ok: false; message: string; code?: string; retryable?: boolean };
+
+/** Client-side failure codes (the server never sends these). */
+export const CLIENT_ERROR_CODES = {
+  NETWORK_ERROR: "NETWORK_ERROR",
+  STREAM_INTERRUPTED: "STREAM_INTERRUPTED",
+} as const;
 
 export async function streamGenerate(
   videoUrl: string,
   email: string,
   onProgress: (event: GenerationProgressEvent) => void
 ): Promise<StreamGenerateResult> {
-  const response = await fetch("/api/generate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ videoUrl, email }),
-  });
+  let response: Response;
+  try {
+    response = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ videoUrl, email }),
+    });
+  } catch {
+    return {
+      ok: false,
+      message:
+        "We couldn't reach PortalGo. Check your connection and try again.",
+      code: CLIENT_ERROR_CODES.NETWORK_ERROR,
+      retryable: true,
+    };
+  }
 
   if (!response.body) {
     try {
@@ -29,41 +46,67 @@ export async function streamGenerate(
   const decoder = new TextDecoder();
   let buffer = "";
   let itinerary: Itinerary | null = null;
-  let errorMessage: string | null = null;
+  let streamError: {
+    message: string;
+    code?: string;
+    retryable?: boolean;
+  } | null = null;
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
 
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
 
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      let parsed: StreamLine;
-      try {
-        parsed = JSON.parse(line) as StreamLine;
-      } catch {
-        continue;
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let parsed: StreamLine;
+        try {
+          parsed = JSON.parse(line) as StreamLine;
+        } catch {
+          continue;
+        }
+
+        if (parsed.type === "progress") {
+          onProgress(parsed.event);
+        } else if (parsed.type === "complete") {
+          itinerary = parsed.itinerary;
+        } else if (parsed.type === "error") {
+          streamError = {
+            message: parsed.message,
+            code: parsed.code,
+            retryable: parsed.retryable,
+          };
+        }
       }
-
-      if (parsed.type === "progress") {
-        onProgress(parsed.event);
-      } else if (parsed.type === "complete") {
-        itinerary = parsed.itinerary;
-      } else if (parsed.type === "error") {
-        errorMessage = parsed.message;
-      }
+    }
+  } catch {
+    // Connection dropped mid-stream (network change, platform timeout…).
+    if (!itinerary && !streamError) {
+      return {
+        ok: false,
+        message:
+          "The connection was interrupted while we were working on your video. Please try again.",
+        code: CLIENT_ERROR_CODES.STREAM_INTERRUPTED,
+        retryable: true,
+      };
     }
   }
 
-  if (errorMessage) {
-    return { ok: false, message: errorMessage };
+  if (streamError) {
+    return { ok: false, ...streamError };
   }
 
   if (!itinerary) {
-    return { ok: false, message: "Generation finished without a result" };
+    return {
+      ok: false,
+      message: "Generation finished without a result",
+      code: CLIENT_ERROR_CODES.STREAM_INTERRUPTED,
+      retryable: true,
+    };
   }
 
   return { ok: true, itinerary };

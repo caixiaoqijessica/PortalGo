@@ -10,6 +10,11 @@ import {
 } from "./places-list-title";
 import type { DayPlan, GenerationGoal, Itinerary, Place, PlaceDetails } from "./types";
 import type { ProgressReporter } from "./generation-progress";
+import {
+  recordIssue,
+  setRunAttributes,
+  timeStage,
+} from "./observability/record";
 
 function slugify(name: string): string {
   return name
@@ -60,11 +65,13 @@ async function resolveWhyVisit(
     detail: "From video context",
   });
 
-  const highlight = await generatePlaceHighlight(
-    extracted.name,
-    sourceText,
-    destination,
-    extracted.evidence
+  const highlight = await timeStage("enrich", () =>
+    generatePlaceHighlight(
+      extracted.name,
+      sourceText,
+      destination,
+      extracted.evidence
+    )
   );
 
   if (!highlight) return details;
@@ -81,6 +88,8 @@ async function buildPlaces(
   onProgress?: ProgressReporter
 ): Promise<Place[]> {
   const places: Place[] = [];
+  let geocodedCount = 0;
+  let enrichedCount = 0;
   const total = extraction.places.length;
   const sourceText = extraction.sourceText;
   const destLabel = destination ?? "";
@@ -97,7 +106,9 @@ async function buildPlaces(
       subProgress: { current: i + 1, total },
     });
 
-    const coords = await geocodePlaceName(extracted.name, destination);
+    const coords = await timeStage("geocode", () =>
+      geocodePlaceName(extracted.name, destination)
+    );
 
     const videoWhyVisit =
       extracted.whyVisit &&
@@ -110,6 +121,7 @@ async function buildPlaces(
       : undefined;
 
     if (coords) {
+      geocodedCount += 1;
       onProgress?.({
         step: "enrich",
         message: `Fetching details for ${extracted.name}…`,
@@ -118,16 +130,19 @@ async function buildPlaces(
         subProgress: { current: i + 1, total },
       });
 
-      const googleDetails = await fetchGooglePlaceDetails(
-        extracted.name,
-        coords.lat,
-        coords.lng,
-        destLabel,
-        videoWhyVisit
+      const googleDetails = await timeStage("enrich", () =>
+        fetchGooglePlaceDetails(
+          extracted.name,
+          coords.lat,
+          coords.lng,
+          destLabel,
+          videoWhyVisit
+        )
       );
 
       if (googleDetails) {
         details = googleDetails;
+        enrichedCount += 1;
       }
     }
 
@@ -146,6 +161,18 @@ async function buildPlaces(
       ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
       ...(details ? { details } : {}),
     });
+  }
+
+  setRunAttributes({
+    places_geocoded: geocodedCount,
+    places_enriched: enrichedCount,
+  });
+  if (geocodedCount < total) {
+    recordIssue(
+      "geocode",
+      "GEOCODE_NO_RESULT",
+      `${total - geocodedCount} of ${total} place(s) have no coordinates`
+    );
   }
 
   return enrichPlaces(places, destLabel);

@@ -1,5 +1,6 @@
 import type { PlaceDetails } from "./types";
 import { isGenericWhyVisit, pickBestWhyVisit } from "./place-highlight";
+import { countApiCall, recordIssue } from "./observability/record";
 
 const PLACES_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
 const FOOD_TYPES = new Set([
@@ -239,6 +240,8 @@ export async function fetchGooglePlaceDetails(
 
   const textQuery = destination ? `${name}, ${destination}` : name;
 
+  countApiCall("google_places");
+
   try {
     const response = await fetch(PLACES_SEARCH_URL, {
       method: "POST",
@@ -260,7 +263,16 @@ export async function fetchGooglePlaceDetails(
       }),
     });
 
-    if (!response.ok) return null;
+    if (!response.ok) {
+      // Google's error body says why (API not enabled, key restricted, quota…).
+      const body = await response.text().catch(() => "");
+      recordIssue(
+        "enrich",
+        "PLACES_ENRICH_FAILED",
+        `HTTP ${response.status}: ${body.slice(0, 200)}`
+      );
+      return null;
+    }
 
     const data = (await response.json()) as { places?: GooglePlace[] };
     const place = data.places?.[0];
@@ -273,7 +285,8 @@ export async function fetchGooglePlaceDetails(
       destination,
       name
     );
-  } catch {
+  } catch (err) {
+    recordIssue("enrich", "PLACES_ENRICH_FAILED", err);
     return null;
   }
 }

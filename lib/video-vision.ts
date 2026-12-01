@@ -6,6 +6,12 @@ import { isZhipuConfigured } from "./zhipu";
 import { downloadVideoMp4 } from "./video-download";
 import { extractVideoFrames } from "./video-frames";
 import { extractOnScreenTextFromFrames } from "./zhipu-vision";
+import {
+  countApiCall,
+  recordIssue,
+  setRunAttributes,
+  timeStage,
+} from "./observability/record";
 
 export type VisionResult = {
   text: string;
@@ -26,12 +32,27 @@ function reportVision(
   });
 }
 
-export async function fetchVideoOnScreenText(
+export function fetchVideoOnScreenText(
+  videoUrl: string,
+  contextHint: string | undefined,
+  onProgress?: ProgressReporter
+): Promise<VisionResult | null> {
+  // Vision runs inside the caption step, so exclude its time from that stage.
+  return timeStage(
+    "vision",
+    () => runVisionPipeline(videoUrl, contextHint, onProgress),
+    { excludeFrom: "caption" }
+  );
+}
+
+async function runVisionPipeline(
   videoUrl: string,
   contextHint: string | undefined,
   onProgress?: ProgressReporter
 ): Promise<VisionResult | null> {
   if (!isZhipuConfigured()) return null;
+
+  setRunAttributes({ used_vision: true });
 
   const workDir = join(tmpdir(), `portalgo-vision-${Date.now()}`);
   await mkdir(workDir, { recursive: true });
@@ -73,6 +94,8 @@ export async function fetchVideoOnScreenText(
       return null;
     }
 
+    countApiCall("vision_frames", frames.length);
+
     reportVision(
       onProgress,
       "Reading on-screen text…",
@@ -107,6 +130,7 @@ export async function fetchVideoOnScreenText(
 
     return { text, frameCount: frames.length };
   } catch (err) {
+    recordIssue("vision", "VISION_FAILED", err);
     if (process.env.NODE_ENV === "development") {
       console.error(
         "[vision] failed:",

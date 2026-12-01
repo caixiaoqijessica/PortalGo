@@ -34,6 +34,19 @@ export function normalizeVideoUrl(input: string): string {
   return `https://${trimmed}`;
 }
 
+export type VideoPlatformId = "youtube" | "tiktok" | "instagram" | "unknown";
+
+/** Coarse platform label for analytics and the run log. Client-safe; returns no part of the URL. */
+export function detectVideoPlatform(url: string): VideoPlatformId {
+  const lower = url.toLowerCase();
+  if (lower.includes("youtube.com") || lower.includes("youtu.be")) {
+    return "youtube";
+  }
+  if (lower.includes("tiktok.com")) return "tiktok";
+  if (lower.includes("instagram.com")) return "instagram";
+  return "unknown";
+}
+
 export function detectCityFromUrl(url: string): CityKey | null {
   const lower = url.toLowerCase();
   for (const city of CITY_KEYWORDS) {

@@ -12,12 +12,16 @@ import type { CityKey, GenerationGoal, Itinerary } from "./types";
 import { detectCityFromUrl, normalizeVideoUrl } from "./url-utils";
 import { isZhipuConfigured } from "./zhipu";
 import { fetchVideoContext, toExtractionDebug } from "./video-context";
+import { setRunAttributes, timeStage } from "./observability/record";
 
 async function generateFromMock(
   videoUrl: string,
   goal: GenerationGoal,
   onProgress?: ProgressReporter
 ): Promise<Itinerary> {
+  // Demo/mock output must never be mistaken for real extraction in the run log.
+  setRunAttributes({ mode: "mock" });
+
   onProgress?.({
     step: "caption",
     message: "Loading demo data…",
@@ -71,7 +75,13 @@ export async function generateFromVideo(
     return generateFromMock(normalizedUrl, goal, onProgress);
   }
 
-  const context = await fetchVideoContext(normalizedUrl, onProgress);
+  const context = await timeStage("caption", () =>
+    fetchVideoContext(normalizedUrl, onProgress)
+  );
+  setRunAttributes({
+    platform: context.platform,
+    content_richness: context.contentRichness,
+  });
 
   onProgress?.({
     step: "extract",
@@ -80,7 +90,10 @@ export async function generateFromVideo(
     detail: "Names from caption or on-screen text",
   });
 
-  const extraction = await extractPlacesFromVideo(context, goal);
+  const extraction = await timeStage("extract", () =>
+    extractPlacesFromVideo(context, goal)
+  );
+  setRunAttributes({ places_extracted: extraction.places.length });
 
   onProgress?.({
     step: "geocode",

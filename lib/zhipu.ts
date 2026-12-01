@@ -1,3 +1,6 @@
+import { PipelineError } from "./observability/error-codes";
+import { countApiCall, type StageId } from "./observability/record";
+
 const ZHIPU_API_URL =
   "https://open.bigmodel.cn/api/paas/v4/chat/completions";
 
@@ -10,13 +13,25 @@ export function isZhipuConfigured(): boolean {
   return Boolean(process.env.ZHIPU_API_KEY?.trim());
 }
 
+function isRateLimitMessage(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("访问量过大") ||
+    lower.includes("rate limit") ||
+    lower.includes("too many")
+  );
+}
+
 export async function zhipuChatCompletion(
   messages: ZhipuMessage[],
-  options?: { temperature?: number; jsonMode?: boolean }
+  options?: { temperature?: number; jsonMode?: boolean; stage?: StageId }
 ): Promise<string> {
+  const stage = options?.stage ?? "extract";
   const apiKey = process.env.ZHIPU_API_KEY?.trim();
   if (!apiKey) {
-    throw new Error(
+    throw new PipelineError(
+      "LLM_NOT_CONFIGURED",
+      stage,
       "ZHIPU_API_KEY is not configured. Add it to .env.local and restart the dev server."
     );
   }
@@ -33,30 +48,49 @@ export async function zhipuChatCompletion(
     body.response_format = { type: "json_object" };
   }
 
-  const response = await fetch(ZHIPU_API_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
+  countApiCall("zhipu_chat");
 
-  const data = (await response.json()) as {
+  let response: Response;
+  try {
+    response = await fetch(ZHIPU_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    throw new PipelineError(
+      "LLM_REQUEST_FAILED",
+      stage,
+      err instanceof Error ? err.message : String(err),
+      { cause: err }
+    );
+  }
+
+  const data = (await response.json().catch(() => ({}))) as {
     choices?: { message?: { content?: string } }[];
     error?: { message?: string; code?: string };
   };
 
   if (!response.ok) {
     const message =
-      data.error?.message ||
-      `Zhipu API error (${response.status})`;
-    throw new Error(message);
+      data.error?.message || `Zhipu API error (${response.status})`;
+    const code =
+      response.status === 429 || isRateLimitMessage(message)
+        ? "LLM_RATE_LIMITED"
+        : "LLM_REQUEST_FAILED";
+    throw new PipelineError(code, stage, `HTTP ${response.status}: ${message}`);
   }
 
   const content = data.choices?.[0]?.message?.content;
   if (!content?.trim()) {
-    throw new Error("Zhipu API returned an empty response.");
+    throw new PipelineError(
+      "LLM_REQUEST_FAILED",
+      stage,
+      "Zhipu API returned an empty response."
+    );
   }
 
   return content;

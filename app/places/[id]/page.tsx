@@ -9,6 +9,7 @@ import { GoogleMapsExportModal } from "@/components/GoogleMapsExportModal";
 import { MapPreview } from "@/components/MapPreview";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { getItinerary } from "@/lib/itinerary-store";
+import { trackEvent } from "@/lib/analytics";
 import {
   isUnknownLocation,
   resolvePlacesPageTitle,
@@ -45,6 +46,10 @@ export default function PlacesPage() {
         setLoaded(data);
         const attractions = attractionPlaces(data.places);
         setCheckedIds(new Set(attractions.map((p) => p.id)));
+        trackEvent("places_viewed", {
+          places_count: attractions.length,
+          geocoded_count: attractions.filter((p) => p.lat != null).length,
+        });
       }
       setLoading(false);
     }
@@ -69,6 +74,11 @@ export default function PlacesPage() {
     places.length > 0 && places.every((p) => checkedIds.has(p.id));
 
   const toggleAll = () => {
+    trackEvent("place_selection_changed", {
+      action: "toggle_all",
+      selected_count: allSelected ? 0 : places.length,
+      total_count: places.length,
+    });
     if (allSelected) {
       setCheckedIds(new Set());
     } else {
@@ -77,6 +87,11 @@ export default function PlacesPage() {
   };
 
   const togglePlace = (placeId: string, checked: boolean) => {
+    trackEvent("place_selection_changed", {
+      action: "toggle_one",
+      selected_count: checkedIds.size + (checked ? 1 : -1),
+      total_count: places.length,
+    });
     setCheckedIds((prev) => {
       const next = new Set(prev);
       if (checked) next.add(placeId);
@@ -179,6 +194,7 @@ export default function PlacesPage() {
             />
               <Link
                 href="/"
+                onClick={() => trackEvent("start_over_clicked")}
                 className="flex items-center justify-center gap-2 w-full rounded-xl px-4 py-3 text-sm font-semibold text-violet-600 hover:text-violet-800 hover:bg-white/50 transition-colors"
               >
                 <RotateCcw className="h-4 w-4" />
@@ -195,7 +211,12 @@ export default function PlacesPage() {
           </p>
           <button
             type="button"
-            onClick={() => setExportOpen(true)}
+            onClick={() => {
+              trackEvent("export_opened", {
+                selected_count: selectedPlaces.length,
+              });
+              setExportOpen(true);
+            }}
             disabled={selectedPlaces.length === 0}
             className="btn-primary rounded-full px-8 py-3 w-full sm:w-auto disabled:opacity-50 disabled:cursor-not-allowed"
           >

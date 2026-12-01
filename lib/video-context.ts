@@ -1,5 +1,7 @@
 import type { ProgressReporter } from "./generation-progress";
 import { needsVisionFallback } from "./vision-fallback";
+import { recordIssue } from "./observability/record";
+import { detectVideoPlatform } from "./url-utils";
 
 export type VideoPlatform = "youtube" | "tiktok" | "instagram" | "unknown";
 
@@ -31,14 +33,8 @@ export function toExtractionDebug(context: VideoContext) {
   };
 }
 
-function detectPlatform(url: string): VideoPlatform {
-  const lower = url.toLowerCase();
-  if (lower.includes("youtube.com") || lower.includes("youtu.be")) {
-    return "youtube";
-  }
-  if (lower.includes("tiktok.com")) return "tiktok";
-  if (lower.includes("instagram.com")) return "instagram";
-  return "unknown";
+export function detectPlatform(url: string): VideoPlatform {
+  return detectVideoPlatform(url);
 }
 
 function assessRichness(
@@ -78,8 +74,17 @@ async function appendVision(
       sourceText: `${sourceText}\n\nOn-screen text:\n${result.text.trim()}`,
       onScreenText: result.text.trim(),
     };
-  } catch {
+  } catch (err) {
+    recordIssue("vision", "VISION_FAILED", err);
     return { sourceText };
+  }
+}
+
+function hostOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return "unknown-host";
   }
 }
 
@@ -91,9 +96,21 @@ async function fetchOembed(
       headers: { Accept: "application/json" },
       next: { revalidate: 0 },
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      recordIssue(
+        "caption",
+        "OEMBED_UNAVAILABLE",
+        `${hostOf(endpoint)} HTTP ${response.status}`
+      );
+      return null;
+    }
     return (await response.json()) as Record<string, unknown>;
-  } catch {
+  } catch (err) {
+    recordIssue(
+      "caption",
+      "OEMBED_UNAVAILABLE",
+      `${hostOf(endpoint)}: ${err instanceof Error ? err.message : "request failed"}`
+    );
     return null;
   }
 }
@@ -182,6 +199,14 @@ export async function fetchVideoContext(
     if (thumbnail) context.thumbnailUrl = thumbnail;
 
     if (title || author) break;
+  }
+
+  if (!context.title && !context.author) {
+    recordIssue(
+      "caption",
+      "VIDEO_PAGE_UNREACHABLE",
+      "no metadata from any oEmbed provider"
+    );
   }
 
   onProgress?.({

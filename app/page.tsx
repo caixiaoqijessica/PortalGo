@@ -11,7 +11,12 @@ import { DEMO_DESTINATIONS, DEMO_VIDEO_URLS } from "@/lib/mock-data";
 import { saveItinerary } from "@/lib/itinerary-store";
 import { streamGenerate } from "@/lib/generate-stream-client";
 import { isValidEmail, normalizeEmail } from "@/lib/email-utils";
-import { isValidVideoUrl, normalizeVideoUrl } from "@/lib/url-utils";
+import {
+  detectVideoPlatform,
+  isValidVideoUrl,
+  normalizeVideoUrl,
+} from "@/lib/url-utils";
+import { trackEvent } from "@/lib/analytics";
 import type { GenerationProgressEvent } from "@/lib/generation-progress";
 import type { CityKey } from "@/lib/types";
 
@@ -73,6 +78,10 @@ export default function HomePage() {
 
     async function run() {
       const normalizedEmail = normalizeEmail(email);
+      const platform = detectVideoPlatform(pendingUrl!);
+      const startedAt = performance.now();
+      trackEvent("generation_started", { platform });
+
       const result = await streamGenerate(
         pendingUrl!,
         normalizedEmail,
@@ -83,7 +92,15 @@ export default function HomePage() {
 
       if (cancelled) return;
 
+      const durationMs = Math.round(performance.now() - startedAt);
+
       if (!result.ok) {
+        trackEvent("generation_failed", {
+          platform,
+          error_code: result.code ?? "UNKNOWN",
+          retryable: result.retryable,
+          duration_ms: durationMs,
+        });
         setLoading(false);
         setPendingUrl(null);
         setProgress(null);
@@ -91,6 +108,13 @@ export default function HomePage() {
         return;
       }
 
+      trackEvent("generation_succeeded", {
+        platform,
+        places_count: result.itinerary.places.length,
+        geocoded_count: result.itinerary.places.filter((p) => p.lat != null)
+          .length,
+        duration_ms: durationMs,
+      });
       await saveItinerary(result.itinerary);
       setLoading(false);
       setPendingUrl(null);
@@ -121,12 +145,18 @@ export default function HomePage() {
       return false;
     }
 
+    trackEvent("link_submitted", {
+      platform: detectVideoPlatform(normalizedUrl),
+      is_demo: Object.values(DEMO_VIDEO_URLS).includes(normalizedUrl),
+    });
+
     const leadResult = await saveLead(normalizedEmail);
     if (!leadResult.ok) {
       setEmailError(leadResult.message);
       return false;
     }
 
+    trackEvent("email_submitted");
     localStorage.setItem(EMAIL_STORAGE_KEY, normalizedEmail);
     await startGeneration(normalizedUrl);
     return true;

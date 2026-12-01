@@ -2,6 +2,7 @@ import { readdir } from "fs/promises";
 import { join } from "path";
 import { spawn } from "child_process";
 import ffmpegPath from "@ffmpeg-installer/ffmpeg";
+import { recordIssue } from "./observability/record";
 
 const DEFAULT_INTERVAL_SEC = 2;
 const DEFAULT_MAX_FRAMES = 20;
@@ -43,7 +44,8 @@ export async function extractVideoFrames(
       "3",
       pattern,
     ]);
-  } catch {
+  } catch (err) {
+    recordIssue("vision", "FRAME_EXTRACTION_FAILED", err);
     return [];
   }
 

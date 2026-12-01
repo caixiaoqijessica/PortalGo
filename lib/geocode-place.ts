@@ -1,9 +1,18 @@
+import { countApiCall, recordIssue } from "./observability/record";
+
 export type GeocodeResult = {
   lat: number;
   lng: number;
 } | null;
 
 const NOMINATIM_USER_AGENT = "PortalGo/1.0 (travel place geocoding)";
+
+/** Google Geocoding statuses that mean "we are not allowed / out of quota", not "no match". */
+const GOOGLE_DENIED_STATUSES = new Set([
+  "REQUEST_DENIED",
+  "OVER_QUERY_LIMIT",
+  "OVER_DAILY_LIMIT",
+]);
 
 /** Build multiple query variants — e.g. "A10 (Ebisu)" → "A10, Ebisu, Tokyo" */
 export function buildGeocodeQueries(
@@ -47,18 +56,50 @@ async function geocodeWithGoogle(
   url.searchParams.set("address", query);
   url.searchParams.set("key", apiKey);
 
+  countApiCall("google_geocode");
+
   try {
     const response = await fetch(url.toString());
-    if (!response.ok) return null;
+    if (!response.ok) {
+      recordIssue(
+        "geocode",
+        "GEOCODE_REQUEST_FAILED",
+        `google HTTP ${response.status}`
+      );
+      return null;
+    }
 
     const data = await response.json();
-    if (data?.status !== "OK") return null;
+    const status = data?.status as string | undefined;
+
+    if (status !== "OK") {
+      // ZERO_RESULTS is a normal miss; everything else is worth knowing about.
+      if (status && GOOGLE_DENIED_STATUSES.has(status)) {
+        recordIssue(
+          "geocode",
+          "GEOCODE_DENIED",
+          `google ${status}: ${data?.error_message ?? "no error_message"}`
+        );
+      } else if (status && status !== "ZERO_RESULTS") {
+        recordIssue(
+          "geocode",
+          "GEOCODE_REQUEST_FAILED",
+          `google ${status}: ${data?.error_message ?? ""}`
+        );
+      }
+      return null;
+    }
 
     const location = data?.results?.[0]?.geometry?.location;
     if (location?.lat == null || location?.lng == null) return null;
 
     return { lat: location.lat, lng: location.lng };
-  } catch {
+  } catch (err) {
+    recordIssue(
+      "geocode",
+      "GEOCODE_REQUEST_FAILED",
+      `google: ${err instanceof Error ? err.message : "request failed"}`
+    );
     return null;
   }
 }
@@ -69,12 +110,21 @@ async function geocodeWithNominatim(query: string): Promise<GeocodeResult> {
   url.searchParams.set("format", "json");
   url.searchParams.set("limit", "1");
 
+  countApiCall("nominatim");
+
   try {
     const response = await fetch(url.toString(), {
       headers: { "User-Agent": NOMINATIM_USER_AGENT },
       next: { revalidate: 0 },
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      recordIssue(
+        "geocode",
+        "GEOCODE_REQUEST_FAILED",
+        `nominatim HTTP ${response.status}`
+      );
+      return null;
+    }
 
     const data = (await response.json()) as { lat?: string; lon?: string }[];
     const hit = data?.[0];
@@ -85,7 +135,12 @@ async function geocodeWithNominatim(query: string): Promise<GeocodeResult> {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
     return { lat, lng };
-  } catch {
+  } catch (err) {
+    recordIssue(
+      "geocode",
+      "GEOCODE_REQUEST_FAILED",
+      `nominatim: ${err instanceof Error ? err.message : "request failed"}`
+    );
     return null;
   }
 }

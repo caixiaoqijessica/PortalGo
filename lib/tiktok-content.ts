@@ -1,5 +1,6 @@
 import type { ProgressReporter } from "./generation-progress";
 import { needsVisionFallback } from "./vision-fallback";
+import { recordIssue } from "./observability/record";
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -70,7 +71,8 @@ function parseEmbeddedJson(html: string, id: string): unknown | null {
   if (!match?.[1]) return null;
   try {
     return JSON.parse(match[1]);
-  } catch {
+  } catch (err) {
+    recordIssue("caption", "PLATFORM_PARSE_FAILED", `${id}: ${err}`);
     return null;
   }
 }
@@ -80,7 +82,8 @@ function parseSigiState(html: string): unknown | null {
   if (!match?.[1]) return null;
   try {
     return JSON.parse(match[1]);
-  } catch {
+  } catch (err) {
+    recordIssue("caption", "PLATFORM_PARSE_FAILED", `SIGI_STATE: ${err}`);
     return null;
   }
 }
@@ -141,10 +144,18 @@ async function fetchOembedTitle(videoUrl: string): Promise<string | undefined> {
       headers: { Accept: "application/json" },
       next: { revalidate: 0 },
     });
-    if (!response.ok) return undefined;
+    if (!response.ok) {
+      recordIssue(
+        "caption",
+        "OEMBED_UNAVAILABLE",
+        `tiktok oembed HTTP ${response.status}`
+      );
+      return undefined;
+    }
     const data = (await response.json()) as { title?: string; author_name?: string };
     return data.title?.trim() || undefined;
-  } catch {
+  } catch (err) {
+    recordIssue("caption", "OEMBED_UNAVAILABLE", err);
     return undefined;
   }
 }
@@ -192,9 +203,19 @@ export async function fetchTikTokContent(
       },
       next: { revalidate: 0 },
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      // 401/403/429 usually means the platform is blocking our server, not a bad link.
+      const blocked = [401, 403, 429].includes(response.status);
+      recordIssue(
+        "caption",
+        blocked ? "PLATFORM_BLOCKED" : "VIDEO_PAGE_UNREACHABLE",
+        `tiktok page HTTP ${response.status}`
+      );
+      return null;
+    }
     html = await response.text();
-  } catch {
+  } catch (err) {
+    recordIssue("caption", "VIDEO_PAGE_UNREACHABLE", err);
     return null;
   }
 
@@ -205,6 +226,12 @@ export async function fetchTikTokContent(
     itemStructFromUniversalData(universal) ?? itemFromSigiState(sigi);
 
   if (!item) {
+    // Page loaded but had none of the embedded data we parse: markup changed or a challenge page.
+    recordIssue(
+      "caption",
+      "PLATFORM_PARSE_FAILED",
+      "no video data found in TikTok page"
+    );
     const caption = oembedTitle ?? "";
     const captionHint = caption;
     const onScreenText = await appendVisionIfNeeded(

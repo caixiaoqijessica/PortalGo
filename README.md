@@ -70,6 +70,25 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `NEXT_PUBLIC_SUPABASE_URL` | Optional: persist place lists for share links |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional: Supabase client auth |
 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Google Analytics 4 measurement ID (e.g. `G-ZZVJ9PXLP8`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Optional, **server only**: writes/reads the `generation_runs` run log |
+| `RUN_LOG_HASH_SALT` | Optional: salt for hashing emails in the run log |
+| `ADMIN_TOKEN` | Optional (≥ 16 chars): enables `/admin/runs` and `/api/health?deep=1`; unset = disabled |
+
+Copy `.env.local.example` to `.env.local` to get the full list.
+
+## Observability
+
+Every generation is recorded (stage timings, API call counts, fallbacks, outcome) as a
+structured log line and, when Supabase is configured, a row in `generation_runs`. Failures
+carry a stable error code and a user-facing recovery message.
+
+- `GET /api/health` — public liveness/config check (also flags demo-data mode)
+- `/admin/runs` — token-protected console for run outcomes and latency
+- `supabase/migrations/` and `supabase/queries/metrics.sql` — schema and metric queries
+- GA4 funnel events — see the event table in `docs/observability.md`
+
+Details, error codes and the runbook: [docs/observability.md](docs/observability.md).
+Product goals and metrics: [docs/product-brief.md](docs/product-brief.md).
 
 ## Deploy on Vercel
 
@@ -88,8 +107,13 @@ npm run build
 app/
   page.tsx              # Landing page (email + video URL)
   places/[id]/          # Extracted places result
-  api/generate/         # Places extraction API
+  api/generate/         # Places extraction API (records a run per request)
   api/leads/            # Email lead capture
+  api/health/           # Health check
+  admin/runs/           # Token-protected run console
 components/             # Reusable UI components
 lib/                    # Extraction pipeline, Firebase, map utils
+lib/observability/      # Run tracker, error codes, run store, stats
+docs/                   # Product brief, observability guide
+supabase/               # Migrations and metric queries
 ```

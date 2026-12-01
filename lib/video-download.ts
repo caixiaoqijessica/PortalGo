@@ -2,6 +2,7 @@ import { readdir } from "fs/promises";
 import { join } from "path";
 import youtubedl from "youtube-dl-exec";
 import ffmpegPath from "@ffmpeg-installer/ffmpeg";
+import { recordIssue } from "./observability/record";
 
 export async function downloadVideoMp4(
   videoUrl: string,
@@ -17,7 +18,8 @@ export async function downloadVideoMp4(
       noWarnings: true,
       noCheckCertificates: true,
     });
-  } catch {
+  } catch (err) {
+    recordIssue("vision", "VIDEO_DOWNLOAD_FAILED", err);
     return null;
   }
 
@@ -26,6 +28,13 @@ export async function downloadVideoMp4(
     (f) =>
       f.startsWith("video.") && /\.(mp4|mkv|mov|webm)$/i.test(f)
   );
-  if (!videoFile) return null;
+  if (!videoFile) {
+    recordIssue(
+      "vision",
+      "VIDEO_DOWNLOAD_FAILED",
+      "downloader finished but produced no video file"
+    );
+    return null;
+  }
   return join(workDir, videoFile);
 }

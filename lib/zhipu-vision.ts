@@ -1,5 +1,6 @@
 import { readFile } from "fs/promises";
 import { parseJsonFromModel } from "./zhipu";
+import { countApiCall } from "./observability/record";
 
 const ZHIPU_API_URL =
   "https://open.bigmodel.cn/api/paas/v4/chat/completions";
@@ -97,6 +98,7 @@ export async function extractOnScreenTextFromFrames(
 
   for (const model of visionModelsToTry()) {
     try {
+      countApiCall("zhipu_vision");
       const response = await fetch(ZHIPU_API_URL, {
         method: "POST",
         headers: {

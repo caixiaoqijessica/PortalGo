@@ -1,4 +1,5 @@
 import { isZhipuConfigured, zhipuChatCompletion } from "./zhipu";
+import { recordIssue } from "./observability/record";
 
 const GENERIC_TYPE_WORDS =
   /\b(bar|restaurant|cafe|café|night club|nightclub|place|venue|spot|shop|store|museum|park|hotel)\b/i;
@@ -83,7 +84,7 @@ Rules:
           content: `Place: ${name}\nDestination: ${destination}\n\n${contextBlock}`,
         },
       ],
-      { jsonMode: false, temperature: 0.4 }
+      { jsonMode: false, temperature: 0.4, stage: "enrich" }
     );
 
     const highlight = raw.trim().replace(/^["']|["']$/g, "");
@@ -91,7 +92,8 @@ Rules:
       return undefined;
     }
     return highlight;
-  } catch {
+  } catch (err) {
+    recordIssue("enrich", "HIGHLIGHT_FAILED", err);
     return undefined;
   }
 }

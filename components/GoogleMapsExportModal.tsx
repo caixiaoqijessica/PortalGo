@@ -4,6 +4,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Copy, Download, ExternalLink, X } from "lucide-react";
 import type { Place } from "@/lib/types";
+import { trackEvent } from "@/lib/analytics";
 import {
   exportCopyPlaceLinks,
   exportKmlAndMyMaps,
@@ -75,17 +76,29 @@ export function GoogleMapsExportModal({
             destination
           );
           setKmlInstructions(instructions);
+          trackEvent("export_completed", {
+            method,
+            place_count: places.length,
+          });
           onSuccess?.("KML downloaded — follow the steps below to import.");
           break;
         }
         case "copy":
           await exportCopyPlaceLinks(places, destination);
+          trackEvent("export_completed", {
+            method,
+            place_count: places.length,
+          });
           onSuccess?.("Place links copied to clipboard.");
           onClose();
           break;
         case "tabs": {
           const opened = exportOpenPlaceTabs(places, destination);
           if (opened) {
+            trackEvent("export_completed", {
+              method,
+              place_count: places.length,
+            });
             onSuccess?.(
               `Opening ${places.length} tab(s) — allow popups if some didn't open.`
             );
@@ -94,6 +107,9 @@ export function GoogleMapsExportModal({
           break;
         }
       }
+    } catch (err) {
+      trackEvent("export_failed", { method });
+      throw err;
     } finally {
       setRunning(false);
     }

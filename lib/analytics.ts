@@ -1,0 +1,52 @@
+/**
+ * GA4 funnel events (client only).
+ *
+ * Rules: never put emails, video URLs or other personal data in params. Use coarse values
+ * (platform, counts, error codes). Register `platform`, `error_code` and `method` as custom
+ * dimensions in GA4 (Admin → Custom definitions) to break reports down by them.
+ * Event dictionary: docs/observability.md.
+ */
+export type AnalyticsEvent =
+  | "email_submitted"
+  | "link_submitted"
+  | "generation_started"
+  | "generation_succeeded"
+  | "generation_failed"
+  | "places_viewed"
+  | "place_selection_changed"
+  | "export_opened"
+  | "export_completed"
+  | "export_failed"
+  | "start_over_clicked";
+
+type Params = Record<string, string | number | boolean | null | undefined>;
+
+declare global {
+  interface Window {
+    dataLayer?: unknown[];
+  }
+}
+
+// gtag.js only acts on `arguments` objects pushed to dataLayer (not arrays), and it replays
+// anything queued before the script finished loading — so events are never lost.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+function gtagPush(..._args: unknown[]) {
+  // eslint-disable-next-line prefer-rest-params
+  window.dataLayer!.push(arguments);
+}
+
+export function trackEvent(name: AnalyticsEvent, params: Params = {}): void {
+  if (typeof window === "undefined") return;
+  if (!process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID) return;
+
+  try {
+    const clean: Record<string, string | number | boolean> = {};
+    for (const [key, value] of Object.entries(params)) {
+      if (value != null) clean[key] = value;
+    }
+    window.dataLayer = window.dataLayer || [];
+    gtagPush("event", name, clean);
+  } catch {
+    // Analytics must never break the app.
+  }
+}

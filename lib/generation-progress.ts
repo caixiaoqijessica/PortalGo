@@ -54,4 +54,11 @@ import type { Itinerary } from "./types";
 export type StreamLine =
   | { type: "progress"; event: GenerationProgressEvent }
   | { type: "complete"; itinerary: Itinerary }
-  | { type: "error"; message: string };
+  | {
+      type: "error";
+      /** Safe to show to the user. */
+      message: string;
+      /** Stable taxonomy code (see lib/observability/error-codes.ts). */
+      code?: string;
+      retryable?: boolean;
+    };

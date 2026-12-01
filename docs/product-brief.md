@@ -1,0 +1,83 @@
+# PortalGo — product brief
+
+> One page. Update the **Baseline** table with real numbers before quoting any of it.
+> Anything marked _TBD_ has not been measured yet.
+
+## Problem
+
+People save travel videos (TikTok, Reels, Shorts) that list great places, but the place
+names live in captions and on-screen text. Turning "that bar video" into a plan on a map is
+manual copy-paste-search work, so most saved videos are never used.
+
+## Users and job to be done
+
+| User | Job to be done | Pain today |
+|------|----------------|------------|
+| Trip planner (primary) | "Turn the video I saved into places I can open in Google Maps." | Re-watching the video, typing names into Maps one by one |
+| Casual saver | "Keep a list of the spots from videos I liked." | Videos disappear in the Saved tab |
+
+## Solution (current prototype)
+
+Paste a video link → PortalGo reads the caption, and on-screen text via a vision model when
+the caption is thin → an LLM extracts venue names → names are geocoded and enriched
+(photo, hours, rating) → the user reviews the list on a map and exports to Google Maps
+(KML / copied links / open tabs).
+
+**Out of scope for now:** accounts, payments, native apps, multi-day itinerary planning
+(code exists; the UI path is "places list" only).
+
+## Success metrics
+
+North star: **Successful lists exported** — runs that finish with ≥1 geocoded place *and*
+end in an export action.
+
+| Layer | Metric | Why it matters | Source |
+|-------|--------|----------------|--------|
+| Acquisition | Landing → link submitted rate | Is the promise clear? | GA4 funnel |
+| Activation | Link submitted → generation succeeded | Does the core pipeline work? | `generation_runs`, GA4 |
+| Value | Succeeded → export completed | Did the user get value? | GA4 |
+| Retention | Users with ≥2 runs in 14 days | Is it a habit or a one-off? | `generation_runs` (hashed email) |
+| Quality | Places kept / places extracted; % places geocoded | Is extraction accurate? | `generation_runs`, GA4 |
+| Reliability (guardrail) | Success rate; p95 total latency; degraded-run rate | Failures kill trust | `generation_runs` |
+| Cost (guardrail) | API calls and estimated cost per successful run | Can this be free? | `generation_runs.api_calls` × `api_cost_rates` |
+
+## Baseline (fill in from real data)
+
+| Metric | Value | Source / date |
+|--------|-------|---------------|
+| Leads captured (Firestore `leads` docs) | _TBD_ | Firebase console |
+| Total generations (sum of `generationCount`) | _TBD_ | Firestore |
+| GA4 users / sessions, last 28 days | _TBD_ | GA4 |
+| Generation success rate | _TBD — no run log before this change_ | `generation_runs` |
+
+## Hypotheses to test next
+
+1. **H1 — reliability first.** Most drop-off after "link submitted" is pipeline failure, not
+   lack of interest. _Test:_ failure rate by stage and platform from the run log.
+2. **H2 — email gate friction.** Asking for an email before showing any value lowers
+   activation. _Test:_ A/B gate-before vs gate-after-result (Phase 3).
+3. **H3 — cost.** Vision fallback is the main cost and latency driver but is needed for only
+   a minority of videos. _Test:_ cost and latency split by `used_vision`.
+
+## Risks
+
+| Risk | Likelihood | Impact | Mitigation |
+|------|-----------|--------|------------|
+| TikTok/Instagram page markup changes break caption scraping | High | High | Parse-failure error code + alert on spike (Phase 1); fallback ladder |
+| External API quota/denial (Google, Zhipu) | Medium | High | Error taxonomy, health check, budget cap (Phase 2) |
+| Abuse of public endpoints drives cost | Medium | High | Auth-gate debug endpoint, rate limits, kill switch (Phase 2) |
+| Extraction hallucinates places | Medium | Medium | Evidence check already in pipeline; track edits/deselects |
+| Platform ToS on downloading videos | Medium | High | Legal review before any public launch |
+
+## Decision gates (do not build until the evidence exists)
+
+| Capability | Build only if… |
+|------------|----------------|
+| Accounts / saved lists across devices | ≥ _X_% of users return and ask for saved lists |
+| Payments | Users state willingness to pay in a survey/test **and** cost per run is known |
+| Native app | Mobile web retention is proven |
+
+## Rollout approach
+
+Internal → ~10 friendly users (canary) → public. Roll back if success rate drops below
+_TBD_% or p95 latency exceeds _TBD_ s. See `docs/observability.md` for the signals.
