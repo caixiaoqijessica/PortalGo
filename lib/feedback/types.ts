@@ -50,6 +50,34 @@ export const WRONG_PLACE_REASON_LABELS: Record<WrongPlaceReason, string> = {
 export const EXPORT_METHODS = ["kml", "copy", "tabs"] as const;
 export type ExportMethodName = (typeof EXPORT_METHODS)[number];
 
+/** "How would you feel if you could no longer use PortalGo?" (the Sean Ellis product-market-fit question). */
+export const PMF_ANSWERS = ["very", "somewhat", "not", "no_longer_use"] as const;
+export type PmfAnswer = (typeof PMF_ANSWERS)[number];
+
+export const PMF_ANSWER_LABELS: Record<PmfAnswer, string> = {
+  very: "Very disappointed",
+  somewhat: "Somewhat disappointed",
+  not: "Not disappointed (it isn't that useful)",
+  no_longer_use: "I no longer use it",
+};
+
+/** "Would you pay $X a month for a paid plan?" Asked at ONE price per visitor. */
+export const PRICE_ANSWERS = ["yes", "maybe", "no"] as const;
+export type PriceAnswer = (typeof PRICE_ANSWERS)[number];
+
+export const PRICE_ANSWER_LABELS: Record<PriceAnswer, string> = {
+  yes: "Yes, I'd pay that",
+  maybe: "Maybe",
+  no: "No",
+};
+
+/** How many lists this browser has completed, bucketed so answers can be read by experience. */
+export const EXPERIENCE_BUCKETS = ["first", "few", "many"] as const;
+export type Experience = (typeof EXPERIENCE_BUCKETS)[number];
+
+export const MIN_PRICE_POINT = 0.5;
+export const MAX_PRICE_POINT = 500;
+
 export const MAX_COMMENT_LENGTH = 500;
 export const MAX_PLACE_NAME_LENGTH = 120;
 export const MAX_PLACES = 200;
@@ -76,6 +104,21 @@ export type FeedbackInput =
       keptCount: number;
       totalCount: number;
       method: ExportMethodName;
+    }
+  | {
+      type: "pmf";
+      answer: PmfAnswer;
+      experience: Experience;
+      itineraryId?: string;
+      /** Optional: "what is the main benefit you get?" */
+      comment?: string;
+    }
+  | {
+      type: "price_interest";
+      answer: PriceAnswer;
+      pricePointUsd: number;
+      experience: Experience;
+      itineraryId?: string;
     };
 
 export type ParsedFeedback = FeedbackInput & { visitorId: string };
@@ -212,6 +255,54 @@ export function parseFeedback(
           keptCount: kept,
           totalCount: total,
           method,
+        },
+      };
+    }
+
+    case "pmf": {
+      const answer = oneOf(b.answer, PMF_ANSWERS);
+      const experience = oneOf(b.experience, EXPERIENCE_BUCKETS);
+      if (!answer || !experience) {
+        return { ok: false, error: "pmf needs a valid answer and experience." };
+      }
+      return {
+        ok: true,
+        value: {
+          type: "pmf",
+          visitorId,
+          answer,
+          experience,
+          ...(itineraryId ? { itineraryId } : {}),
+          ...(comment ? { comment } : {}),
+        },
+      };
+    }
+
+    case "price_interest": {
+      const answer = oneOf(b.answer, PRICE_ANSWERS);
+      const experience = oneOf(b.experience, EXPERIENCE_BUCKETS);
+      const price = b.pricePointUsd;
+      const validPrice =
+        typeof price === "number" &&
+        Number.isFinite(price) &&
+        price >= MIN_PRICE_POINT &&
+        price <= MAX_PRICE_POINT &&
+        Math.round(price * 100) / 100 === price;
+      if (!answer || !experience || !validPrice) {
+        return {
+          ok: false,
+          error: "price_interest needs an answer, experience and a valid price.",
+        };
+      }
+      return {
+        ok: true,
+        value: {
+          type: "price_interest",
+          visitorId,
+          answer,
+          experience,
+          pricePointUsd: price,
+          ...(itineraryId ? { itineraryId } : {}),
         },
       };
     }

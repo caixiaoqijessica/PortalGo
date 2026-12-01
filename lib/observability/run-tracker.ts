@@ -230,6 +230,14 @@ export class RunTracker implements RunSink {
       stageMs[stage as StageId] = Math.max(0, Math.round(ms));
     }
 
+    const totalMs = Date.now() - this.startedAtMs;
+    // Serverless hosts bill by run time, and runs that download video can take minutes, so
+    // compute is a real cost line. Priced via api_cost_rates ('compute_seconds', default 0).
+    const apiCalls: Partial<Record<ApiMetric, number>> = {
+      ...this.apiCalls,
+      compute_seconds: Math.round(totalMs / 100) / 10,
+    };
+
     this.finished = {
       id: this.id,
       created_at: this.createdAt,
@@ -244,7 +252,7 @@ export class RunTracker implements RunSink {
       failure_stage: this.failure?.stage ?? null,
       error_code: this.failure?.code ?? null,
       error_message: this.failure ? scrubMessage(this.failure.message) : null,
-      total_ms: Date.now() - this.startedAtMs,
+      total_ms: totalMs,
       stage_ms: stageMs,
       content_richness: this.attrs.content_richness ?? null,
       used_vision: this.attrs.used_vision,
@@ -262,7 +270,7 @@ export class RunTracker implements RunSink {
       places_extracted: this.attrs.places_extracted ?? null,
       places_geocoded: this.attrs.places_geocoded ?? null,
       places_enriched: this.attrs.places_enriched ?? null,
-      api_calls: { ...this.apiCalls },
+      api_calls: apiCalls,
       issues: issues.map((i) => ({
         ...i,
         message: i.message ? errorDetail(i.message) : undefined,

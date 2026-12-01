@@ -63,6 +63,56 @@ export async function persistRun(record: RunRecord): Promise<void> {
 /** Rows as the console sees them: pseudonymous subject ids are never selected. */
 export type RunRow = Omit<RunRecord, "email_hash" | "subject_hash">;
 
+export type ActivityDbRow = {
+  subject_hash: string | null;
+  status: RunRecord["status"];
+  mode: RunRecord["mode"];
+  cache_hit: boolean;
+  api_calls: Record<string, number> | null;
+};
+
+/** Cap on rows read for aggregate decisions. Hitting it means the numbers cover only the newest runs. */
+export const ACTIVITY_ROW_LIMIT = 5000;
+
+/**
+ * Per-run facts for decision-making (repeat use, cost per run). Includes the pseudonymous subject
+ * id, so it must only ever be aggregated, never displayed.
+ */
+export async function listActivityRows(
+  sinceDays: number
+): Promise<{ rows: ActivityDbRow[]; error?: string }> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { rows: [], error: "Supabase is not configured." };
+
+  const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString();
+  const { data, error } = await supabase
+    .from("generation_runs")
+    .select("subject_hash,status,mode,cache_hit,api_calls")
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(ACTIVITY_ROW_LIMIT);
+  if (error) return { rows: [], error: error.message };
+  return { rows: (data ?? []) as ActivityDbRow[] };
+}
+
+/** Unit price per counted API call, as entered in `api_cost_rates` (all 0 until you fill them in). */
+export async function listCostRates(): Promise<{
+  rates: Record<string, number>;
+  error?: string;
+}> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { rates: {}, error: "Supabase is not configured." };
+
+  const { data, error } = await supabase
+    .from("api_cost_rates")
+    .select("metric,usd_per_call");
+  if (error) return { rates: {}, error: error.message };
+
+  const rates: Record<string, number> = {};
+  for (const row of data ?? []) rates[row.metric] = Number(row.usd_per_call);
+  return { rates };
+}
+
 export type RunQuery = {
   sinceDays: number;
   status?: RunRecord["status"];

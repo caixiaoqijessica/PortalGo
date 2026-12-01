@@ -19,6 +19,7 @@ import {
 import { trackEvent } from "@/lib/analytics";
 import { submitLead } from "@/lib/leads-client";
 import { getVisitorId } from "@/lib/visitor";
+import { recordListCompleted } from "@/lib/survey/client";
 import { useEmailGateVariant } from "@/hooks/useEmailGateVariant";
 import type { GenerationProgressEvent } from "@/lib/generation-progress";
 import type { CityKey } from "@/lib/types";
@@ -106,6 +107,7 @@ export default function HomePage() {
           .length,
         duration_ms: durationMs,
       });
+      recordListCompleted();
       await saveItinerary(result.itinerary);
       setLoading(false);
       setPendingUrl(null);

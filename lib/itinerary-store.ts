@@ -56,14 +56,23 @@ export async function saveItinerary(itinerary: Itinerary): Promise<void> {
   }
 }
 
+/** Where a list was found. `server`/`supabase` mean it was NOT in this browser's own storage. */
+export type ItinerarySource = "session" | "local" | "server" | "supabase";
+
 export async function getItinerary(id: string): Promise<Itinerary | null> {
+  return (await getItineraryWithSource(id))?.itinerary ?? null;
+}
+
+export async function getItineraryWithSource(
+  id: string
+): Promise<{ itinerary: Itinerary; source: ItinerarySource } | null> {
   const fromSession = getItineraryFromSession(id);
-  if (fromSession) return fromSession;
+  if (fromSession) return { itinerary: fromSession, source: "session" };
 
   const fromLocal = getItineraryFromLocal(id);
   if (fromLocal) {
     saveItineraryToSession(fromLocal);
-    return fromLocal;
+    return { itinerary: fromLocal, source: "local" };
   }
 
   // Server-side copy (Firestore): lets a share link open on another device or browser.
@@ -76,7 +85,7 @@ export async function getItinerary(id: string): Promise<Itinerary | null> {
     if (response.ok) {
       const fromServer = (await response.json()) as Itinerary;
       saveItineraryEverywhere(fromServer);
-      return fromServer;
+      return { itinerary: fromServer, source: "server" };
     }
   } catch {
     // Offline or temporarily unavailable: fall through to the optional Supabase copy.
@@ -86,7 +95,7 @@ export async function getItinerary(id: string): Promise<Itinerary | null> {
     const fromSupabase = await fetchItineraryFromSupabase(id);
     if (fromSupabase) {
       saveItineraryEverywhere(fromSupabase);
-      return fromSupabase;
+      return { itinerary: fromSupabase, source: "supabase" };
     }
   } catch {
     // Fall through to null

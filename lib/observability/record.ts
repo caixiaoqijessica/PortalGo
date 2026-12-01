@@ -18,7 +18,9 @@ export type ApiMetric =
   | "vision_frames"
   | "google_geocode"
   | "google_places"
-  | "nominatim";
+  | "nominatim"
+  /** Seconds of serverless compute the run took (added when the run finishes, not counted per call). */
+  | "compute_seconds";
 
 /** Facts about the run that are not issues or timings. */
 export type RunAttributes = Partial<{

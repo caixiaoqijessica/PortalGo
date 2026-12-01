@@ -76,8 +76,8 @@ end in an export action.
 
 | Capability | Build only if… |
 |------------|----------------|
-| Accounts / saved lists across devices | ≥ _X_% of users return and ask for saved lists |
-| Payments | Users state willingness to pay in a survey/test **and** cost per run is known |
+| Accounts / saved lists across devices | **All** of: ≥ 20 % of ≥ 50 active users return for a 2nd list in 28 days; ≥ 10 lists opened outside the browser that made them per 100 completed lists; ≥ 5 triaged "accounts" requests. Record: `docs/decisions/0001-user-accounts.md` |
+| Payments | **All** of: ≥ 40 % "very disappointed" (n ≥ 40); ≥ 10 % "yes" at the target price (n ≥ 30); ≥ 25 waitlist signups; margin ≥ 50 % and break-even conversion within a 30 % haircut of the stated "yes". Cost per run must be known (`api_cost_rates` filled in). Legal review first. Record: `docs/decisions/0002-payments-and-pricing.md` |
 | Native app | Mobile web retention is proven |
 
 ## Rollout approach

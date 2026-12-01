@@ -2,7 +2,12 @@ import { isFirebaseConfigured } from "@/lib/firebase-admin";
 import { getGuardrailConfig } from "@/lib/guardrails/config";
 import { FirestoreCounterStore } from "@/lib/guardrails/firestore-stores";
 import { hourKey } from "@/lib/guardrails/limits";
-import { hashIp } from "@/lib/observability/run-tracker";
+import { hashIp, hashVisitor } from "@/lib/observability/run-tracker";
+import {
+  parsePricePoints,
+  pricePointFor,
+  surveyEnabled,
+} from "@/lib/survey/price";
 import { parseFeedback } from "@/lib/feedback/types";
 import { insertFeedback } from "@/lib/feedback/store";
 
@@ -35,6 +40,23 @@ export async function POST(request: Request) {
 
   const parsed = parseFeedback(body);
   if (!parsed.ok) return json({ error: parsed.error }, 400);
+
+  // Survey answers only make sense while a survey is running, and a price answer must be about
+  // the price THIS visitor was actually asked: the server assigns it, so a client can't submit
+  // answers for prices it wasn't shown.
+  const item = parsed.value;
+  if (item.type === "pmf" || item.type === "price_interest") {
+    if (!surveyEnabled()) return json({ error: "No survey is running." }, 400);
+  }
+  if (item.type === "price_interest") {
+    const assigned = pricePointFor(
+      parsePricePoints(process.env.PRICE_TEST_POINTS_USD),
+      hashVisitor(item.visitorId)
+    );
+    if (assigned === null || assigned !== item.pricePointUsd) {
+      return json({ error: "That price isn't part of the current survey." }, 400);
+    }
+  }
 
   // Per-IP hourly limit. It reuses the guardrail counters, so it holds across serverless
   // instances. Skipped only when there is no Firestore (local development without Firebase).

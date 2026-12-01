@@ -33,11 +33,16 @@ export async function POST(request: Request) {
     }
 
     // Where the email was captured, for the email-gate experiment. Unknown values are ignored.
-    const source = ["gate_before", "gate_after"].includes(body?.source)
+    const source = ["gate_before", "gate_after", "pro_waitlist"].includes(
+      body?.source
+    )
       ? (body.source as string)
       : undefined;
 
-    await saveLeadEmail(email, { source });
+    await saveLeadEmail(email, {
+      source,
+      waitlist: source === "pro_waitlist",
+    });
 
     return NextResponse.json({ ok: true });
   } catch (err) {

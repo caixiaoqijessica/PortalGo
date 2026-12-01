@@ -66,6 +66,11 @@ export async function saveLeadEmail(
     incrementGeneration?: boolean;
     /** Where the email was captured (e.g. gate_before / gate_after). Stored on first capture only. */
     source?: string;
+    /**
+     * Mark the lead as having joined the paid-plan waitlist. Unlike `source` this is applied
+     * even when the lead already exists, because it is a separate, stronger signal of interest.
+     */
+    waitlist?: boolean;
   }
 ): Promise<void> {
   const db = getFirestoreDb();
@@ -82,6 +87,10 @@ export async function saveLeadEmail(
     if (options?.incrementGeneration) {
       update.generationCount = (existing.data()?.generationCount ?? 0) + 1;
     }
+    if (options?.waitlist) {
+      update.proWaitlist = true;
+      update.proWaitlistAt = now;
+    }
     await ref.update(update);
     return;
   }
@@ -92,5 +101,16 @@ export async function saveLeadEmail(
     updatedAt: now,
     generationCount: options?.incrementGeneration ? 1 : 0,
     source: options?.source ?? "unknown",
+    ...(options?.waitlist ? { proWaitlist: true, proWaitlistAt: now } : {}),
   });
+}
+
+/** How many people joined the paid-plan waitlist (a stronger signal than a survey answer). */
+export async function countProWaitlist(): Promise<number> {
+  const snap = await getFirestoreDb()
+    .collection("leads")
+    .where("proWaitlist", "==", true)
+    .count()
+    .get();
+  return snap.data().count;
 }

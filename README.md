@@ -82,6 +82,8 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `EXPERIMENTS_DISABLED` | `true` forces every user into control, ignoring all experiment settings |
 | `DAILY_RUNS_PER_ANON` | Runs one anonymous visitor may start per day, used only by the email-gate experiment (default 3) |
 | `HOURLY_FEEDBACK_PER_IP` | Feedback submissions one IP may send per hour (default 30) |
+| `SURVEY_ENABLED` | `true` turns on the one-time research survey after a successful export (off by default) |
+| `PRICE_TEST_POINTS_USD` | Monthly price points to ask about, e.g. `3,5,8`; unset = no price question (no defaults) |
 
 Copy `.env.local.example` to `.env.local` to get the full list.
 
@@ -102,8 +104,12 @@ carry a stable error code and a user-facing recovery message.
   stop button, and significance, sample-size and sample-ratio checks in `/admin/experiments`
 - Feedback loop: 👍/👎 with reasons, "wrong place" reports, suggestions and places-kept-at-export,
   triaged in `/admin/feedback` and prioritised with RICE in `/admin/backlog`
-- `supabase/migrations/` (apply all three, in order), `supabase/queries/metrics.sql` and
-  `supabase/queries/experiments.sql`
+- Decision gates: evidence required before building accounts or payments (repeat use, remote opens,
+  product-market fit, price interest, waitlist, unit economics), live in `/admin/decisions` and
+  `/admin/economics`, with decision records in [docs/decisions](docs/decisions/README.md) and the cost
+  model in [docs/unit-economics.md](docs/unit-economics.md)
+- `supabase/migrations/` (apply all four, in order), `supabase/queries/metrics.sql`,
+  `experiments.sql` and `decisions.sql`
 
 Experiment rollout playbook, statistics notes and the feedback process: [docs/experiments.md](docs/experiments.md).
 - GA4 funnel events — see the event table in `docs/observability.md`
@@ -133,7 +139,8 @@ app/
   api/health/           # Health check
   api/itineraries/[id]/ # Saved lists for cross-device share links
   api/experiments/      # Browser-side experiment arm for a visitor
-  api/feedback/         # Ratings, reports, suggestions, export outcomes
+  api/feedback/         # Ratings, reports, suggestions, export outcomes, survey answers
+  api/survey/           # Whether the survey runs, and the visitor's single price point
   admin/                # Token-protected console: runs + kill switch, experiments, feedback, backlog
 components/             # Reusable UI components
 lib/                    # Extraction pipeline, Firebase, map utils
@@ -142,6 +149,10 @@ lib/guardrails/         # Limits, kill switch, Firestore-backed stores
 lib/cache/              # URL canonicalisation, result cache, share-link storage
 lib/experiments/        # Definitions, sticky assignment, allocation store, result analysis
 lib/feedback/           # Feedback validation, storage, RICE scoring, triage summaries
+lib/decisions/          # Decision gates: thresholds and evaluation
+lib/economics/          # Unit-economics model and cost measurement
+lib/survey/             # Survey settings, price assignment, browser eligibility
+lib/metrics/            # Daily counters for signals the run log can't see
 docs/                   # Product brief, observability guide
 supabase/               # Migrations and metric queries
 ```

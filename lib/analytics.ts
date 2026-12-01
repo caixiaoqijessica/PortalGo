@@ -7,6 +7,10 @@
  * Event dictionary: docs/observability.md.
  */
 export type AnalyticsEvent =
+  | "list_opened"
+  | "survey_shown"
+  | "survey_answered"
+  | "waitlist_joined"
   | "experiment_exposure"
   | "email_gate_shown"
   | "email_gate_dismissed"

@@ -21,8 +21,18 @@ export const TRIAGE_STATUSES: readonly TriageStatus[] = [
 export type FeedbackRow = {
   id: string;
   created_at: string;
-  type: "rating" | "wrong_place" | "suggestion" | "export_outcome";
+  type:
+    | "rating"
+    | "wrong_place"
+    | "suggestion"
+    | "export_outcome"
+    | "pmf"
+    | "price_interest";
   itinerary_id: string | null;
+  /** pmf / price_interest answer. */
+  answer: string | null;
+  experience: string | null;
+  price_point_usd: number | null;
   rating: "up" | "down" | null;
   reasons: string[];
   place_name: string | null;
@@ -66,6 +76,20 @@ function toRow(input: ParsedFeedback): Record<string, unknown> {
         total_count: input.totalCount,
         method: input.method,
       };
+    case "pmf":
+      return {
+        ...base,
+        answer: input.answer,
+        experience: input.experience,
+        comment: input.comment ?? null,
+      };
+    case "price_interest":
+      return {
+        ...base,
+        answer: input.answer,
+        experience: input.experience,
+        price_point_usd: input.pricePointUsd,
+      };
   }
 }
 
@@ -86,6 +110,9 @@ export async function insertFeedback(
         ...(input.type === "wrong_place" ? { reason: input.reason } : {}),
         ...(input.type === "export_outcome"
           ? { kept: input.keptCount, total: input.totalCount, method: input.method }
+          : {}),
+        ...(input.type === "pmf" || input.type === "price_interest"
+          ? { answer: input.answer }
           : {}),
       })
     );
@@ -115,7 +142,7 @@ export type FeedbackQuery = {
 };
 
 const FEEDBACK_COLUMNS =
-  "id,created_at,type,itinerary_id,rating,reasons,place_name,reason,comment,kept_count,total_count,method,status,theme,backlog_id";
+  "id,created_at,type,itinerary_id,answer,experience,price_point_usd,rating,reasons,place_name,reason,comment,kept_count,total_count,method,status,theme,backlog_id";
 
 export async function listFeedback(
   query: FeedbackQuery
@@ -210,6 +237,55 @@ export async function saveBacklogItem(
         .eq("id", input.id)
     : await supabase.from("backlog_items").insert(row);
   return error ? { error: error.message } : {};
+}
+
+export type SurveyRow = {
+  type: "pmf" | "price_interest";
+  answer: string | null;
+  experience: string | null;
+  price_point_usd: number | null;
+  created_at: string;
+};
+
+/** Survey answers (product-market-fit and price interest) from the last `sinceDays`. */
+export async function listSurveyRows(
+  sinceDays: number
+): Promise<{ rows: SurveyRow[]; error?: string }> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { rows: [], error: "Supabase is not configured." };
+
+  const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString();
+  const { data, error } = await supabase
+    .from("feedback_events")
+    .select("type,answer,experience,price_point_usd,created_at")
+    .in("type", ["pmf", "price_interest"])
+    .gte("created_at", since)
+    .limit(5000);
+  if (error) return { rows: [], error: error.message };
+
+  return {
+    rows: (data ?? []).map((r) => ({
+      ...r,
+      price_point_usd: r.price_point_usd == null ? null : Number(r.price_point_usd),
+    })) as SurveyRow[],
+  };
+}
+
+/** How many feedback items were tagged with a theme (set during triage). */
+export async function countFeedbackByTheme(
+  theme: string,
+  sinceDays: number
+): Promise<{ count: number | null; error?: string }> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return { count: null, error: "Supabase is not configured." };
+
+  const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString();
+  const { count, error } = await supabase
+    .from("feedback_events")
+    .select("id", { count: "exact", head: true })
+    .eq("theme", theme)
+    .gte("created_at", since);
+  return error ? { count: null, error: error.message } : { count: count ?? 0 };
 }
 
 /** Feedback events from the last `sinceDays`, only the columns experiments analysis needs. */

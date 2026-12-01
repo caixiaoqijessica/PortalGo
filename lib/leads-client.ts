@@ -1,5 +1,5 @@
 /** Browser helper for storing an email lead, shared by the landing page and the export gate. */
-export type LeadSource = "gate_before" | "gate_after";
+export type LeadSource = "gate_before" | "gate_after" | "pro_waitlist";
 
 export async function submitLead(
   email: string,

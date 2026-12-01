@@ -146,7 +146,7 @@ real links, and sample output is always labelled "Demo data" in the UI.
 | `total_ms` | End-to-end server time |
 | `places_extracted / geocoded / enriched` | Quality funnel inside a run |
 | `used_vision`, `content_richness` | Did the caption suffice, or did we need the expensive path? |
-| `api_calls` | Counts of paid or quota-limited calls: `zhipu_chat`, `zhipu_vision`, `vision_frames`, `google_geocode`, `google_places`, `nominatim` |
+| `api_calls` | Counts of paid or quota-limited calls: `zhipu_chat`, `zhipu_vision`, `vision_frames`, `google_geocode`, `google_places`, `nominatim`, plus `compute_seconds` (the run's duration in seconds, added when it finishes, so serverless time can be priced like any other cost) |
 | `issues` | Non-fatal problems: `{stage, code, count, message}`, max 25 distinct per run |
 | `email_hash` | HMAC-SHA256 of the email, for repeat-use counting; never shown in the console |
 | `video_url` | The public link submitted (for reproducing failures) |
@@ -237,7 +237,10 @@ ever included.**
 | `start_over_clicked` | "Start Over" clicked | — |
 | `experiment_exposure` | Visitor first sees their email-gate arm (once per session, only while running) | `experiment`, `variant` |
 | `email_gate_shown` / `email_gate_dismissed` | Email asked for at export (treatment arm) / closed without submitting | `position` |
-| `feedback_submitted` | A rating, report or suggestion was sent (never the text) | `feedback_type`, `rating` |
+| `feedback_submitted` | A rating, report, suggestion or survey answer was sent (never the text) | `feedback_type`, `rating` |
+| `list_opened` | A saved list was opened | `source` (`session` / `local` = this browser; `server` / `supabase` = **not** in this browser), `is_demo` |
+| `survey_shown` / `survey_answered` | The research survey appeared / one of its questions was answered | `survey` (`pmf` / `price`), `answer`, `price_usd` |
+| `waitlist_joined` | An email was left for a possible paid plan | `price_usd` |
 
 `email_submitted` also carries `position` (`before_result` | `at_export`). While the email-gate
 experiment is running, every event additionally carries `exp_email_gate` = `control` | `treatment`.
@@ -274,8 +277,9 @@ run-log table (4 s timeout each) and returns per-check latency. Use it for synth
 
 ## Admin console
 
-The admin area has four pages (all `noindex`, all behind the same sign-in): `/admin/runs` (this
-section), `/admin/experiments`, `/admin/feedback` and `/admin/backlog` (see `docs/experiments.md`).
+The admin area has six pages (all `noindex`, all behind the same sign-in): `/admin/runs` (this
+section), `/admin/experiments`, `/admin/feedback` and `/admin/backlog` (see `docs/experiments.md`),
+and `/admin/decisions` and `/admin/economics` (see `docs/decisions/` and `docs/unit-economics.md`).
 
 `/admin/runs` (not linked anywhere): the **Controls** panel above, summary cards
 (attempted runs, completion, clean success, p50/p95, cache hits, refusals), top failures, refusals,

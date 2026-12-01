@@ -23,7 +23,14 @@ export const metadata: Metadata = {
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-const TYPES = ["rating", "wrong_place", "suggestion", "export_outcome"] as const;
+const TYPES = [
+  "rating",
+  "wrong_place",
+  "suggestion",
+  "export_outcome",
+  "pmf",
+  "price_interest",
+] as const;
 const WINDOWS = [7, 14, 30, 90];
 
 function first(value: string | string[] | undefined): string | undefined {
@@ -45,6 +52,7 @@ function detail(r: FeedbackRow): string {
     }`;
   }
   if (r.type === "wrong_place") return `${r.place_name ?? "?"} — ${label(r.reason ?? "")}`;
+  if (r.type === "pmf") return `Would miss it: ${r.answer ?? "?"} (${r.experience ?? "?"})`;
   return "";
 }
 
@@ -67,8 +75,11 @@ export default async function FeedbackPage({
     listBacklog(),
   ]);
   const summary = summarizeFeedback(rows);
-  // Export outcomes are telemetry, not messages: they feed the "kept" number, not the queue.
-  const queue = rows.filter((r) => r.type !== "export_outcome");
+  // Export outcomes and price answers are telemetry, not messages: they feed the "kept" number and
+  // /admin/decisions, not the queue. Product-fit answers stay because their free text is worth reading.
+  const queue = rows.filter(
+    (r) => r.type !== "export_outcome" && r.type !== "price_interest"
+  );
 
   const query = new URLSearchParams();
   query.set("days", String(days));

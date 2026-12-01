@@ -6,6 +6,8 @@ const LINKS = [
   { href: "/admin/experiments", label: "Experiments" },
   { href: "/admin/feedback", label: "Feedback" },
   { href: "/admin/backlog", label: "Backlog" },
+  { href: "/admin/decisions", label: "Decision gates" },
+  { href: "/admin/economics", label: "Unit economics" },
 ];
 
 /** Navigation across the admin pages; only shown once signed in. */

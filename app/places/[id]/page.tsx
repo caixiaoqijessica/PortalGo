@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ExternalLink, MapPin, RotateCcw } from "lucide-react";
@@ -8,7 +8,13 @@ import { ExtractedPlaceRow } from "@/components/ExtractedPlaceRow";
 import { GoogleMapsExportModal } from "@/components/GoogleMapsExportModal";
 import { MapPreview } from "@/components/MapPreview";
 import { Toast, useToast } from "@/components/ui/Toast";
-import { getItinerary } from "@/lib/itinerary-store";
+import { getItineraryWithSource } from "@/lib/itinerary-store";
+import { ProductSurvey } from "@/components/ProductSurvey";
+import {
+  fetchSurveyConfig,
+  markSurveyShown,
+  surveyOnCooldown,
+} from "@/lib/survey/client";
 import { trackEvent } from "@/lib/analytics";
 import { EmailCaptureModal } from "@/components/EmailCaptureModal";
 import { EMAIL_STORAGE_KEY } from "@/components/EmailGateInput";
@@ -43,12 +49,19 @@ export default function PlacesPage() {
   const { variant: gateVariant } = useEmailGateVariant();
   const [emailGateOpen, setEmailGateOpen] = useState(false);
   const [reportName, setReportName] = useState<string | null>(null);
+  // Research survey: offered once, right after a successful export (see ProductSurvey).
+  const exportedRef = useRef(false);
+  const [survey, setSurvey] = useState<{
+    open: boolean;
+    pricePointUsd: number | null;
+  }>({ open: false, pricePointUsd: null });
 
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
-      const data = await getItinerary(id);
+      const found = await getItineraryWithSource(id);
+      const data = found?.itinerary ?? null;
       if (cancelled) return;
 
       if (!data || data.goal !== "places") {
@@ -61,6 +74,12 @@ export default function PlacesPage() {
           is_demo: Boolean(data.isDemo),
           places_count: attractions.length,
           geocoded_count: attractions.filter((p) => p.lat != null).length,
+        });
+        // `server` / `supabase` = the list was not in this browser: opened on another device,
+        // from a shared link, or after clearing storage. Evidence for needing saved lists.
+        trackEvent("list_opened", {
+          source: found?.source ?? "unknown",
+          is_demo: Boolean(data.isDemo),
         });
       }
       setLoading(false);
@@ -116,6 +135,25 @@ export default function PlacesPage() {
     () => (loaded ? resolvePlacesPageTitle(loaded) : ""),
     [loaded]
   );
+
+  /** Offer the survey after an export, if it is running, not on cooldown, and not sample data. */
+  const maybeStartSurvey = async () => {
+    if (loaded?.isDemo || surveyOnCooldown()) return;
+    const config = await fetchSurveyConfig();
+    if (!config.enabled) return;
+    markSurveyShown();
+    trackEvent("survey_shown");
+    setSurvey({ open: true, pricePointUsd: config.pricePointUsd });
+  };
+
+  const handleExportClose = () => {
+    setExportOpen(false);
+    if (exportedRef.current) {
+      exportedRef.current = false;
+      // Let the export dialog finish closing before the next one opens.
+      setTimeout(() => void maybeStartSurvey(), 500);
+    }
+  };
 
   const openExport = () => {
     trackEvent("export_opened", { selected_count: selectedPlaces.length });
@@ -267,7 +305,7 @@ export default function PlacesPage() {
 
       <GoogleMapsExportModal
         open={exportOpen}
-        onClose={() => setExportOpen(false)}
+        onClose={handleExportClose}
         places={selectedPlaces}
         destination={loaded.destination}
         listName={pageTitle}
@@ -275,6 +313,7 @@ export default function PlacesPage() {
         onExported={(method) => {
           // How many of the extracted places the user kept: our extraction-quality proxy.
           if (loaded.isDemo) return;
+          exportedRef.current = true;
           void sendFeedback({
             type: "export_outcome",
             itineraryId: loaded.id,
@@ -296,6 +335,13 @@ export default function PlacesPage() {
           setEmailGateOpen(false);
           openExport();
         }}
+      />
+
+      <ProductSurvey
+        open={survey.open}
+        itineraryId={loaded.id}
+        pricePointUsd={survey.pricePointUsd}
+        onClose={() => setSurvey((s) => ({ ...s, open: false }))}
       />
 
       <ReportPlaceModal
