@@ -1,6 +1,10 @@
 import { readFile } from "fs/promises";
 import { parseJsonFromModel } from "./zhipu";
 import { countApiCall } from "./observability/record";
+import { fetchWithTimeout } from "./http";
+
+/** Vision requests carry up to 20 frames, so allow more time than a text completion. */
+const VISION_TIMEOUT_MS = 60_000;
 
 const ZHIPU_API_URL =
   "https://open.bigmodel.cn/api/paas/v4/chat/completions";
@@ -99,19 +103,24 @@ export async function extractOnScreenTextFromFrames(
   for (const model of visionModelsToTry()) {
     try {
       countApiCall("zhipu_vision");
-      const response = await fetch(ZHIPU_API_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
+      const response = await fetchWithTimeout(
+        ZHIPU_API_URL,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: "user", content }],
+            temperature: 0.1,
+            response_format: { type: "json_object" },
+          }),
         },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: "user", content }],
-          temperature: 0.1,
-          response_format: { type: "json_object" },
-        }),
-      });
+        // No retry here: the loop already falls back across vision models on rate limits.
+        { timeoutMs: VISION_TIMEOUT_MS, stage: "vision" }
+      );
 
       const data = (await response.json()) as {
         choices?: { message?: { content?: string } }[];

@@ -2,6 +2,7 @@ import type { ProgressReporter } from "./generation-progress";
 import { needsVisionFallback } from "./vision-fallback";
 import { recordIssue } from "./observability/record";
 import { detectVideoPlatform } from "./url-utils";
+import { fetchWithTimeout } from "./http";
 
 export type VideoPlatform = "youtube" | "tiktok" | "instagram" | "unknown";
 
@@ -92,10 +93,14 @@ async function fetchOembed(
   endpoint: string
 ): Promise<Record<string, unknown> | null> {
   try {
-    const response = await fetch(endpoint, {
-      headers: { Accept: "application/json" },
-      next: { revalidate: 0 },
-    });
+    const response = await fetchWithTimeout(
+      endpoint,
+      {
+        headers: { Accept: "application/json" },
+        next: { revalidate: 0 },
+      },
+      { timeoutMs: 8_000 }
+    );
     if (!response.ok) {
       recordIssue(
         "caption",

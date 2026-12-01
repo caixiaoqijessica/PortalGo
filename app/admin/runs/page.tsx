@@ -3,7 +3,22 @@ import { notFound } from "next/navigation";
 import { isAdminConfigured, hasAdminSession } from "@/lib/admin-auth";
 import { listRuns, type RunQuery, type RunRow } from "@/lib/observability/run-store";
 import { summarizeRuns } from "@/lib/observability/stats";
-import { loginAction, logoutAction } from "../actions";
+import { isFirebaseConfigured } from "@/lib/firebase-admin";
+import {
+  getGuardrailConfig,
+  type GuardrailConfig,
+} from "@/lib/guardrails/config";
+import {
+  getGenerationState,
+  type AuditEntry,
+  type GenerationState,
+} from "@/lib/guardrails/flags";
+import {
+  FirestoreCounterStore,
+  FirestoreFlagStore,
+} from "@/lib/guardrails/firestore-stores";
+import { runsStartedToday } from "@/lib/guardrails/limits";
+import { loginAction, logoutAction, setGenerationAction } from "../actions";
 
 export const metadata: Metadata = {
   title: "Runs · PortalGo admin",
@@ -12,7 +27,7 @@ export const metadata: Metadata = {
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-const STATUSES = ["success", "degraded", "failed"] as const;
+const STATUSES = ["success", "degraded", "failed", "rejected"] as const;
 const STAGES = ["caption", "vision", "extract", "geocode", "enrich", "finalize"];
 const PLATFORMS = ["tiktok", "instagram", "youtube", "unknown"];
 const WINDOWS = [1, 7, 14, 30];
@@ -40,7 +55,135 @@ const BADGE: Record<RunRow["status"], string> = {
   success: "bg-emerald-100 text-emerald-800",
   degraded: "bg-amber-100 text-amber-800",
   failed: "bg-red-100 text-red-800",
+  rejected: "bg-violet-100 text-violet-800",
 };
+
+type ControlsData = {
+  cfg: GuardrailConfig;
+  state?: GenerationState;
+  audit?: AuditEntry[];
+  usedToday?: number;
+  error?: string;
+};
+
+async function loadControls(): Promise<ControlsData> {
+  const cfg = getGuardrailConfig();
+  if (!isFirebaseConfigured()) {
+    return { cfg, error: "Firebase is not configured, so limits and the kill switch are unavailable." };
+  }
+  try {
+    const flags = new FirestoreFlagStore();
+    const [state, audit, usedToday] = await Promise.all([
+      getGenerationState(flags, cfg),
+      flags.recentAudit(5),
+      runsStartedToday(new FirestoreCounterStore()),
+    ]);
+    return { cfg, state, audit, usedToday };
+  } catch (err) {
+    return {
+      cfg,
+      error: err instanceof Error ? err.message : "Could not read controls.",
+    };
+  }
+}
+
+const CONTROL_NOTICES: Record<string, string> = {
+  confirm: "Tick the confirmation box to pause generation.",
+  nofirebase: "Firebase is not configured on the server.",
+  error: "The change could not be saved. Nothing was changed.",
+};
+
+function Controls({ data, notice }: { data: ControlsData; notice?: string }) {
+  const { cfg, state } = data;
+  const paused = state ? !state.enabled : false;
+
+  return (
+    <section className="glass-card rounded-xl p-4 space-y-3" aria-labelledby="controls-heading">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 id="controls-heading" className="text-sm font-bold text-violet-900">
+          Controls
+        </h2>
+        {state && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+              paused ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800"
+            }`}
+          >
+            {paused ? `Generation paused (${state.source})` : "Generation running"}
+          </span>
+        )}
+        {data.usedToday != null && (
+          <span className="text-sm text-violet-800">
+            Runs started today (UTC): <strong>{data.usedToday}</strong> / {cfg.dailyRunBudget}
+          </span>
+        )}
+      </div>
+
+      <p className="text-xs text-violet-700">
+        Limits: {cfg.dailyRunsPerUser} runs per user per day · {cfg.hourlyRunsPerIp} per IP per hour ·{" "}
+        {cfg.dailyRunBudget} per day overall · results cached {cfg.cacheTtlHours} h. Set via environment variables.
+      </p>
+
+      {notice && (
+        <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900" role="alert">
+          {notice}
+        </p>
+      )}
+      {data.error && (
+        <p className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900" role="alert">
+          {data.error}
+        </p>
+      )}
+
+      {state && state.source === "env" && (
+        <p className="text-sm text-violet-800">
+          Paused by the <code>GENERATION_ENABLED</code> environment variable. Change it in the host
+          settings; this console cannot override it.
+        </p>
+      )}
+
+      {state && state.source !== "env" && (
+        <form action={setGenerationAction} className="space-y-2">
+          <input type="hidden" name="enable" value={paused ? "true" : "false"} />
+          {!paused && (
+            <label className="flex items-start gap-2 text-sm text-violet-900">
+              <input type="checkbox" name="confirm" className="mt-1" />
+              <span>I understand this stops all new generations for everyone until resumed.</span>
+            </label>
+          )}
+          <input
+            name="note"
+            maxLength={200}
+            placeholder="Reason (optional, saved in the audit log)"
+            className="w-full rounded-lg border border-violet-200 bg-white px-3 py-1.5 text-sm"
+          />
+          <button
+            type="submit"
+            className={`rounded-xl px-4 py-2 text-sm font-semibold text-white ${
+              paused ? "bg-emerald-600" : "bg-red-600"
+            }`}
+          >
+            {paused ? "Resume generation" : "Pause generation"}
+          </button>
+        </form>
+      )}
+
+      {data.audit && data.audit.length > 0 && (
+        <div>
+          <h3 className="text-xs font-bold uppercase tracking-wide text-violet-700 mb-1">Recent changes</h3>
+          <ul className="space-y-0.5 text-xs text-violet-900">
+            {data.audit.map((a) => (
+              <li key={`${a.at}-${a.action}`} className="font-mono">
+                {a.at.replace("T", " ").slice(0, 19)}Z · {a.action.replace("_", " ")}
+                {a.note ? ` — ${a.note}` : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
 
 function LoginForm({ failed }: { failed: boolean }) {
   return (
@@ -142,6 +285,8 @@ export default async function AdminRunsPage({
   };
   const { rows, error } = await listRuns(query);
   const summary = summarizeRuns(rows);
+  const controls = await loadControls();
+  const controlsNotice = CONTROL_NOTICES[first(params.controls) ?? ""];
 
   return (
     <main className="flex-1 pb-16">
@@ -160,6 +305,8 @@ export default async function AdminRunsPage({
             </button>
           </form>
         </div>
+
+        <Controls data={controls} notice={controlsNotice} />
 
         <form method="get" className="glass-card rounded-xl p-4 flex flex-wrap items-end gap-3 text-sm">
           <label className="font-semibold text-violet-800">
@@ -210,8 +357,8 @@ export default async function AdminRunsPage({
           </p>
         )}
 
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <Stat label="Runs" value={String(summary.total)} />
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Stat label="Attempted runs" value={String(summary.attempted)} />
           <Stat
             label="Completed"
             value={summary.completionPct == null ? "—" : `${summary.completionPct}%`}
@@ -222,10 +369,16 @@ export default async function AdminRunsPage({
           />
           <Stat label="p50 latency" value={seconds(summary.p50Ms)} />
           <Stat label="p95 latency" value={seconds(summary.p95Ms)} />
+          <Stat
+            label="Cache hits"
+            value={summary.cacheHitPct == null ? "—" : `${summary.cacheHitPct}%`}
+          />
+          <Stat label="Refused" value={String(summary.rejected)} />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
           <CountList title="Top failures (stage · code)" rows={summary.topFailures} />
+          <CountList title="Refused by guardrails" rows={summary.topRejections} />
           <CountList title="Fallbacks used (runs affected)" rows={summary.topIssues} />
           <div className="glass-card rounded-xl p-4">
             <h2 className="text-sm font-bold text-violet-900 mb-2">Stage latency (p50 / p95)</h2>
@@ -268,6 +421,9 @@ export default async function AdminRunsPage({
                     {r.mode === "mock" && (
                       <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-violet-700">demo</span>
                     )}
+                    {r.cache_hit && (
+                      <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-sky-800">cache</span>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${BADGE[r.status]}`}>
@@ -277,8 +433,9 @@ export default async function AdminRunsPage({
                   <td className="px-3 py-2">{r.platform}</td>
                   <td className="px-3 py-2 font-mono text-xs space-y-0.5">
                     {r.error_code && (
-                      <div className="text-red-800 font-semibold">
-                        {r.failure_stage} · {r.error_code}
+                      <div className={r.status === "rejected" ? "text-violet-800 font-semibold" : "text-red-800 font-semibold"}>
+                        {r.failure_stage ? `${r.failure_stage} · ` : ""}
+                        {r.error_code}
                       </div>
                     )}
                     {r.issues.map((i) => (

@@ -2,10 +2,11 @@
 import type { StageId } from "./record";
 
 export type RunLike = {
-  status: "success" | "degraded" | "failed";
+  status: "success" | "degraded" | "failed" | "rejected";
   total_ms: number;
   failure_stage: string | null;
   error_code: string | null;
+  cache_hit?: boolean;
   stage_ms: Partial<Record<StageId, number>>;
   issues: { stage: string; code: string; count: number }[];
 };
@@ -31,18 +32,26 @@ function topCounts(counts: Map<string, number>, limit: number): CountRow[] {
 }
 
 export type RunSummary = {
+  /** All rows, including requests a guardrail refused. */
   total: number;
   success: number;
   degraded: number;
   failed: number;
-  /** Finished with a result (success or degraded), % of all runs. */
+  /** Refused by a guardrail (quota, rate limit, capacity, kill switch). Not a reliability failure. */
+  rejected: number;
+  /** Runs that were actually attempted: total minus rejected. Rates use this denominator. */
+  attempted: number;
+  /** Finished with a result (success or degraded), % of attempted runs. */
   completionPct: number | null;
-  /** Finished with no fallback used, % of all runs. */
+  /** Finished with no fallback used, % of attempted runs. */
   cleanPct: number | null;
+  /** Served from the result cache, % of attempted runs. */
+  cacheHitPct: number | null;
   /** End-to-end latency of runs that produced a result. */
   p50Ms: number | null;
   p95Ms: number | null;
   topFailures: CountRow[];
+  topRejections: CountRow[];
   topIssues: CountRow[];
   stageLatency: { stage: string; samples: number; p50Ms: number; p95Ms: number }[];
 };
@@ -56,12 +65,18 @@ export function summarizeRuns(rows: RunLike[]): RunSummary {
   const success = rows.filter((r) => r.status === "success").length;
   const degraded = rows.filter((r) => r.status === "degraded").length;
   const failed = rows.filter((r) => r.status === "failed").length;
+  const rejected = rows.filter((r) => r.status === "rejected").length;
+  const attempted = total - rejected;
+  const cacheHits = rows.filter(
+    (r) => r.cache_hit && r.status !== "rejected"
+  ).length;
 
   const completedTotals = rows
-    .filter((r) => r.status !== "failed")
+    .filter((r) => r.status === "success" || r.status === "degraded")
     .map((r) => r.total_ms);
 
   const failureCounts = new Map<string, number>();
+  const rejectionCounts = new Map<string, number>();
   const issueCounts = new Map<string, number>();
   const perStage = new Map<string, number[]>();
 
@@ -69,6 +84,10 @@ export function summarizeRuns(rows: RunLike[]): RunSummary {
     if (row.status === "failed") {
       const key = `${row.failure_stage ?? "?"} · ${row.error_code ?? "UNKNOWN"}`;
       failureCounts.set(key, (failureCounts.get(key) ?? 0) + 1);
+    }
+    if (row.status === "rejected") {
+      const key = row.error_code ?? "UNKNOWN";
+      rejectionCounts.set(key, (rejectionCounts.get(key) ?? 0) + 1);
     }
     for (const issue of row.issues ?? []) {
       const key = `${issue.stage} · ${issue.code}`;
@@ -100,11 +119,15 @@ export function summarizeRuns(rows: RunLike[]): RunSummary {
     success,
     degraded,
     failed,
-    completionPct: pct(success + degraded, total),
-    cleanPct: pct(success, total),
+    rejected,
+    attempted,
+    completionPct: pct(success + degraded, attempted),
+    cleanPct: pct(success, attempted),
+    cacheHitPct: pct(cacheHits, attempted),
     p50Ms: p50 == null ? null : Math.round(p50),
     p95Ms: p95 == null ? null : Math.round(p95),
     topFailures: topCounts(failureCounts, 5),
+    topRejections: topCounts(rejectionCounts, 5),
     topIssues: topCounts(issueCounts, 8),
     stageLatency,
   };

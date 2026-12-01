@@ -1,6 +1,10 @@
 import type { ProgressReporter } from "./generation-progress";
 import { needsVisionFallback } from "./vision-fallback";
 import { recordIssue } from "./observability/record";
+import { fetchWithTimeout } from "./http";
+
+/** Hard cap per TikTok request so a stalled page can't eat the run's time budget. */
+const TIKTOK_TIMEOUT_MS = 12_000;
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -140,10 +144,14 @@ async function appendVisionIfNeeded(
 async function fetchOembedTitle(videoUrl: string): Promise<string | undefined> {
   try {
     const endpoint = `https://www.tiktok.com/oembed?url=${encodeURIComponent(videoUrl)}`;
-    const response = await fetch(endpoint, {
-      headers: { Accept: "application/json" },
-      next: { revalidate: 0 },
-    });
+    const response = await fetchWithTimeout(
+      endpoint,
+      {
+        headers: { Accept: "application/json" },
+        next: { revalidate: 0 },
+      },
+      { timeoutMs: TIKTOK_TIMEOUT_MS }
+    );
     if (!response.ok) {
       recordIssue(
         "caption",
@@ -161,16 +169,26 @@ async function fetchOembedTitle(videoUrl: string): Promise<string | undefined> {
 }
 
 async function resolveTikTokUrl(videoUrl: string): Promise<string> {
-  const response = await fetch(videoUrl, {
-    redirect: "follow",
-    headers: {
-      "User-Agent": BROWSER_UA,
-      Accept: "text/html,application/xhtml+xml",
-      "Accept-Language": "en-US,en;q=0.9",
-    },
-    next: { revalidate: 0 },
-  });
-  return response.url || videoUrl;
+  try {
+    const response = await fetchWithTimeout(
+      videoUrl,
+      {
+        redirect: "follow",
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Accept: "text/html,application/xhtml+xml",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+        next: { revalidate: 0 },
+      },
+      { timeoutMs: TIKTOK_TIMEOUT_MS }
+    );
+    return response.url || videoUrl;
+  } catch (err) {
+    // Fall back to the original URL; the page fetch below reports its own failure.
+    recordIssue("caption", "VIDEO_PAGE_UNREACHABLE", err);
+    return videoUrl;
+  }
 }
 
 export async function fetchTikTokContent(
@@ -195,14 +213,18 @@ export async function fetchTikTokContent(
 
   let html = "";
   try {
-    const response = await fetch(resolvedUrl, {
-      headers: {
-        "User-Agent": BROWSER_UA,
-        Accept: "text/html,application/xhtml+xml",
-        "Accept-Language": "en-US,en;q=0.9",
+    const response = await fetchWithTimeout(
+      resolvedUrl,
+      {
+        headers: {
+          "User-Agent": BROWSER_UA,
+          Accept: "text/html,application/xhtml+xml",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+        next: { revalidate: 0 },
       },
-      next: { revalidate: 0 },
-    });
+      { timeoutMs: TIKTOK_TIMEOUT_MS }
+    );
     if (!response.ok) {
       // 401/403/429 usually means the platform is blocking our server, not a bad link.
       const blocked = [401, 403, 429].includes(response.status);

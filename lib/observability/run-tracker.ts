@@ -20,7 +20,8 @@ import {
   type StageId,
 } from "./record";
 
-export type RunStatus = "success" | "degraded" | "failed";
+/** `rejected` = a guardrail refused the request before any work was done. */
+export type RunStatus = "success" | "degraded" | "failed" | "rejected";
 export type RunMode = "live" | "mock";
 
 export type RunIssue = {
@@ -48,6 +49,8 @@ export type RunRecord = {
   stage_ms: Partial<Record<StageId, number>>;
   content_richness: string | null;
   used_vision: boolean;
+  /** Served from the result cache: no pipeline work and no paid API calls. */
+  cache_hit: boolean;
   places_extracted: number | null;
   places_geocoded: number | null;
   places_enriched: number | null;
@@ -61,12 +64,20 @@ export type RunInit = {
   platform: string;
   emailHash?: string | null;
   videoUrl?: string | null;
+  /** Soft deadline for the whole run. Defaults to RUN_DEADLINE_MS or 250 s (function limit is 300 s). */
+  deadlineMs?: number;
 };
 
 /** Distinct (stage, code) pairs kept per run; repeats are counted, not stored. */
 const MAX_DISTINCT_ISSUES = 25;
 
 const DEFAULT_HASH_SALT = "portalgo-run-log";
+const DEFAULT_DEADLINE_MS = 250_000;
+
+function hmac(namespace: string, value: string): string {
+  const salt = process.env.RUN_LOG_HASH_SALT?.trim() || DEFAULT_HASH_SALT;
+  return createHmac("sha256", salt).update(`${namespace}:${value}`).digest("hex");
+}
 
 /**
  * Pseudonymise an email for the run log (HMAC-SHA256, hex). Lets us count repeat users
@@ -77,25 +88,42 @@ export function hashEmail(email: string): string {
   return createHmac("sha256", salt).update(email).digest("hex");
 }
 
+/** Pseudonymise a client IP for rate-limit keys, so raw addresses are never stored. */
+export function hashIp(ip: string): string {
+  return hmac("ip", ip);
+}
+
+function resolveDeadlineMs(explicit?: number): number {
+  if (explicit && explicit > 0) return explicit;
+  const fromEnv = Number(process.env.RUN_DEADLINE_MS);
+  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : DEFAULT_DEADLINE_MS;
+}
+
 export class RunTracker implements RunSink {
   readonly id = randomUUID();
 
   private readonly startedAtMs = Date.now();
+  private readonly deadlineAtMs: number;
   private readonly createdAt = new Date().toISOString();
   private readonly stageMs: Partial<Record<StageId, number>> = {};
   private readonly apiCalls: Partial<Record<ApiMetric, number>> = {};
   private readonly issues = new Map<string, RunIssue>();
+  private readonly flags = new Set<string>();
   private readonly attrs: RunAttributes &
-    Required<Pick<RunAttributes, "mode" | "platform" | "used_vision">>;
+    Required<
+      Pick<RunAttributes, "mode" | "platform" | "used_vision" | "cache_hit">
+    >;
   private lastStage: StageId = "caption";
   private failure: ReturnType<typeof toPipelineError> | null = null;
   private finished: RunRecord | null = null;
 
   constructor(private readonly init: RunInit) {
+    this.deadlineAtMs = this.startedAtMs + resolveDeadlineMs(init.deadlineMs);
     this.attrs = {
       mode: "live",
       platform: init.platform,
       used_vision: false,
+      cache_hit: false,
     };
   }
 
@@ -106,6 +134,18 @@ export class RunTracker implements RunSink {
 
   setAttributes(attrs: RunAttributes): void {
     Object.assign(this.attrs, attrs);
+  }
+
+  isFlagged(name: string): boolean {
+    return this.flags.has(name);
+  }
+
+  setFlag(name: string): void {
+    this.flags.add(name);
+  }
+
+  timeRemainingMs(): number {
+    return this.deadlineAtMs - Date.now();
   }
 
   addStageMs(stage: StageId, ms: number): void {
@@ -133,19 +173,28 @@ export class RunTracker implements RunSink {
     return this.failure;
   }
 
+  /** The status the run would have if it finished now. Does not seal the record. */
+  currentStatus(): RunStatus {
+    if (this.failure) {
+      return describeCode(this.failure.code).severity === "reject"
+        ? "rejected"
+        : "failed";
+    }
+    const hasDegrading = [...this.issues.values()].some(
+      (i) => describeCode(i.code).severity === "degrading"
+    );
+    return hasDegrading ? "degraded" : "success";
+  }
+
+  get mode(): RunMode {
+    return this.attrs.mode;
+  }
+
   /** Build the final record. Idempotent: the first call fixes the outcome. */
   finish(): RunRecord {
     if (this.finished) return this.finished;
 
     const issues = [...this.issues.values()];
-    const hasDegrading = issues.some(
-      (i) => describeCode(i.code).severity === "degrading"
-    );
-    const status: RunStatus = this.failure
-      ? "failed"
-      : hasDegrading
-        ? "degraded"
-        : "success";
 
     const stageMs: Partial<Record<StageId, number>> = {};
     for (const [stage, ms] of Object.entries(this.stageMs)) {
@@ -156,7 +205,7 @@ export class RunTracker implements RunSink {
       id: this.id,
       created_at: this.createdAt,
       finished_at: new Date().toISOString(),
-      status,
+      status: this.currentStatus(),
       mode: this.attrs.mode,
       goal: this.init.goal,
       platform: this.attrs.platform,
@@ -169,6 +218,7 @@ export class RunTracker implements RunSink {
       stage_ms: stageMs,
       content_richness: this.attrs.content_richness ?? null,
       used_vision: this.attrs.used_vision,
+      cache_hit: this.attrs.cache_hit,
       places_extracted: this.attrs.places_extracted ?? null,
       places_geocoded: this.attrs.places_geocoded ?? null,
       places_enriched: this.attrs.places_enriched ?? null,

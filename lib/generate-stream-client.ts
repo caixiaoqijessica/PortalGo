@@ -33,10 +33,21 @@ export async function streamGenerate(
     };
   }
 
-  if (!response.body) {
+  // Requests refused before the pipeline starts (rate limit, quota, paused…) come back as
+  // plain JSON with a 4xx/5xx status, not as a stream.
+  if (!response.ok || !response.body) {
     try {
-      const data = (await response.json()) as { error?: string };
-      return { ok: false, message: data.error ?? "Generation failed" };
+      const data = (await response.json()) as {
+        error?: string;
+        code?: string;
+        retryable?: boolean;
+      };
+      return {
+        ok: false,
+        message: data.error ?? "Generation failed",
+        code: data.code,
+        retryable: data.retryable,
+      };
     } catch {
       return { ok: false, message: "Generation failed" };
     }

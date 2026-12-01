@@ -1,4 +1,13 @@
-import { countApiCall, recordIssue } from "./observability/record";
+import {
+  countApiCall,
+  recordIssue,
+  runFlag,
+  setRunFlag,
+} from "./observability/record";
+import { fetchWithTimeout } from "./http";
+
+/** Set for the rest of a run once Google rejects us, so we stop paying for doomed calls. */
+const GOOGLE_DENIED_FLAG = "google_geocode_denied";
 
 export type GeocodeResult = {
   lat: number;
@@ -59,7 +68,12 @@ async function geocodeWithGoogle(
   countApiCall("google_geocode");
 
   try {
-    const response = await fetch(url.toString());
+    const response = await fetchWithTimeout(url.toString(), undefined, {
+      timeoutMs: 8_000,
+      retries: 1,
+      backoffMs: 400,
+      stage: "geocode",
+    });
     if (!response.ok) {
       recordIssue(
         "geocode",
@@ -75,6 +89,7 @@ async function geocodeWithGoogle(
     if (status !== "OK") {
       // ZERO_RESULTS is a normal miss; everything else is worth knowing about.
       if (status && GOOGLE_DENIED_STATUSES.has(status)) {
+        setRunFlag(GOOGLE_DENIED_FLAG);
         recordIssue(
           "geocode",
           "GEOCODE_DENIED",
@@ -113,10 +128,15 @@ async function geocodeWithNominatim(query: string): Promise<GeocodeResult> {
   countApiCall("nominatim");
 
   try {
-    const response = await fetch(url.toString(), {
-      headers: { "User-Agent": NOMINATIM_USER_AGENT },
-      next: { revalidate: 0 },
-    });
+    const response = await fetchWithTimeout(
+      url.toString(),
+      {
+        headers: { "User-Agent": NOMINATIM_USER_AGENT },
+        next: { revalidate: 0 },
+      },
+      // Nominatim's usage policy is strict (1 req/s): don't retry, just move on.
+      { timeoutMs: 10_000, stage: "geocode" }
+    );
     if (!response.ok) {
       recordIssue(
         "geocode",
@@ -154,10 +174,12 @@ export async function geocodePlaceName(
 
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
 
-  if (apiKey) {
+  if (apiKey && !runFlag(GOOGLE_DENIED_FLAG)) {
     for (const query of queries) {
       const result = await geocodeWithGoogle(query, apiKey);
       if (result) return result;
+      // Denied (API off, key restricted, quota): the other variants would be denied too.
+      if (runFlag(GOOGLE_DENIED_FLAG)) break;
     }
   }
 

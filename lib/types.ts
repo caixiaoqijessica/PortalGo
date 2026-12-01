@@ -64,6 +64,8 @@ export type Itinerary = {
   createdAt: string;
   goal?: GenerationGoal;
   extractionDebug?: ExtractionDebug;
+  /** Sample data, not extracted from the user's link. Always shown with a visible label. */
+  isDemo?: boolean;
 };
 
 export type CityKey = "tokyo" | "kyoto" | "paris" | "bali";

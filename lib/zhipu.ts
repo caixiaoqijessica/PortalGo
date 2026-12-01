@@ -1,5 +1,9 @@
 import { PipelineError } from "./observability/error-codes";
 import { countApiCall, type StageId } from "./observability/record";
+import { fetchWithTimeout } from "./http";
+
+/** Per-attempt LLM timeout; one retry covers 429s and transient 5xx. */
+const LLM_TIMEOUT_MS = 45_000;
 
 const ZHIPU_API_URL =
   "https://open.bigmodel.cn/api/paas/v4/chat/completions";
@@ -52,14 +56,18 @@ export async function zhipuChatCompletion(
 
   let response: Response;
   try {
-    response = await fetch(ZHIPU_API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
+    response = await fetchWithTimeout(
+      ZHIPU_API_URL,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
-    });
+      { timeoutMs: LLM_TIMEOUT_MS, retries: 1, backoffMs: 1500, stage }
+    );
   } catch (err) {
     throw new PipelineError(
       "LLM_REQUEST_FAILED",

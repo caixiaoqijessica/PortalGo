@@ -1,0 +1,174 @@
+/**
+ * Per-user, per-IP and global usage limits.
+ *
+ * The decision logic is pure and talks to a `CounterStore`, so it is tested with an in-memory
+ * store; production uses the Firestore-backed store (see firestore-stores.ts), whose
+ * transactions make "check all limits, then increment all" atomic across serverless instances.
+ */
+import type { GuardrailConfig } from "./config";
+
+export type CounterSpec = {
+  key: string;
+  limit: number;
+  /** When the counter is no longer needed; used by a Firestore TTL policy for cleanup. */
+  expiresAt: Date;
+};
+
+export type ReserveOutcome = { ok: true } | { ok: false; key: string };
+
+export interface CounterStore {
+  /** Atomically: if EVERY counter is below its limit, increment all; otherwise change nothing. */
+  reserve(specs: CounterSpec[]): Promise<ReserveOutcome>;
+  /** Decrement counters (refund). */
+  release(keys: string[]): Promise<void>;
+  get(key: string): Promise<number>;
+}
+
+export type RejectionCode =
+  | "RATE_LIMITED"
+  | "DAILY_QUOTA_EXCEEDED"
+  | "CAPACITY_REACHED";
+
+export type Reservation = {
+  /** Give the slot back (idempotent). Used when a run failed for a reason that is not the user's. */
+  release(): Promise<void>;
+};
+
+export type ReserveResult =
+  | { ok: true; reservation: Reservation }
+  | { ok: false; code: RejectionCode; retryAfterSec: number };
+
+export type Requester = {
+  /** Pseudonymous id of the email (never the address itself). */
+  emailHash: string;
+  /** Pseudonymous id of the client IP, or null when it can't be determined (e.g. local dev). */
+  ipHash: string | null;
+};
+
+const pad = (n: number, width = 2) => String(n).padStart(width, "0");
+
+export function dayKey(d: Date): string {
+  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`;
+}
+
+export function hourKey(d: Date): string {
+  return `${dayKey(d)}${pad(d.getUTCHours())}`;
+}
+
+export function secondsUntilNextHour(d: Date): number {
+  const next = Date.UTC(
+    d.getUTCFullYear(),
+    d.getUTCMonth(),
+    d.getUTCDate(),
+    d.getUTCHours() + 1
+  );
+  return Math.max(1, Math.ceil((next - d.getTime()) / 1000));
+}
+
+export function secondsUntilNextUtcDay(d: Date): number {
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+  return Math.max(1, Math.ceil((next - d.getTime()) / 1000));
+}
+
+export function globalDayKey(now: Date): string {
+  return `global_${dayKey(now)}`;
+}
+
+type Rule = {
+  spec: CounterSpec;
+  code: RejectionCode;
+  retryAfterSec: number;
+};
+
+function buildRules(cfg: GuardrailConfig, who: Requester, now: Date): Rule[] {
+  const hourlyExpiry = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  const dailyExpiry = new Date(now.getTime() + 48 * 60 * 60 * 1000);
+  const rules: Rule[] = [];
+
+  // Order = precedence when several limits are exceeded at once: the most specific first.
+  if (who.ipHash) {
+    rules.push({
+      spec: {
+        key: `ip_${hourKey(now)}_${who.ipHash}`,
+        limit: cfg.hourlyRunsPerIp,
+        expiresAt: hourlyExpiry,
+      },
+      code: "RATE_LIMITED",
+      retryAfterSec: secondsUntilNextHour(now),
+    });
+  }
+  rules.push({
+    spec: {
+      key: `user_${dayKey(now)}_${who.emailHash}`,
+      limit: cfg.dailyRunsPerUser,
+      expiresAt: dailyExpiry,
+    },
+    code: "DAILY_QUOTA_EXCEEDED",
+    retryAfterSec: secondsUntilNextUtcDay(now),
+  });
+  rules.push({
+    spec: {
+      key: globalDayKey(now),
+      limit: cfg.dailyRunBudget,
+      expiresAt: dailyExpiry,
+    },
+    code: "CAPACITY_REACHED",
+    retryAfterSec: secondsUntilNextUtcDay(now),
+  });
+  return rules;
+}
+
+/**
+ * Try to take one run slot from every applicable limit at once.
+ * Throws if the store itself fails: callers should fail closed (cost guardrails must not be
+ * skipped just because the counter store is down).
+ */
+export async function reserveRun(
+  store: CounterStore,
+  cfg: GuardrailConfig,
+  who: Requester,
+  now: Date = new Date()
+): Promise<ReserveResult> {
+  const rules = buildRules(cfg, who, now);
+  const outcome = await store.reserve(rules.map((r) => r.spec));
+
+  if (!outcome.ok) {
+    const violated = rules.find((r) => r.spec.key === outcome.key);
+    return {
+      ok: false,
+      code: violated?.code ?? "CAPACITY_REACHED",
+      retryAfterSec: violated?.retryAfterSec ?? secondsUntilNextUtcDay(now),
+    };
+  }
+
+  const keys = rules.map((r) => r.spec.key);
+  let released = false;
+  return {
+    ok: true,
+    reservation: {
+      async release() {
+        if (released) return;
+        released = true;
+        try {
+          await store.release(keys);
+        } catch (err) {
+          // A failed refund must never break the response; the counter just stays one high.
+          console.error(
+            JSON.stringify({
+              event: "quota_release_failed",
+              message: err instanceof Error ? err.message : String(err),
+            })
+          );
+        }
+      },
+    },
+  };
+}
+
+/** Runs started so far today across the whole app (for the admin console). */
+export async function runsStartedToday(
+  store: CounterStore,
+  now: Date = new Date()
+): Promise<number> {
+  return store.get(globalDayKey(now));
+}

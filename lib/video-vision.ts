@@ -10,8 +10,12 @@ import {
   countApiCall,
   recordIssue,
   setRunAttributes,
+  timeRemainingMs,
   timeStage,
 } from "./observability/record";
+
+/** Don't start the vision fallback with less than this left in the run's time budget. */
+const VISION_MIN_REMAINING_MS = 100_000;
 
 export type VisionResult = {
   text: string;
@@ -51,6 +55,17 @@ async function runVisionPipeline(
   onProgress?: ProgressReporter
 ): Promise<VisionResult | null> {
   if (!isZhipuConfigured()) return null;
+
+  // Vision is the slowest, most expensive step and is optional: skip it rather than risk
+  // running out of time for extraction.
+  if (timeRemainingMs() < VISION_MIN_REMAINING_MS) {
+    recordIssue(
+      "vision",
+      "DEADLINE_EXCEEDED",
+      "skipped on-screen text: not enough time left"
+    );
+    return null;
+  }
 
   setRunAttributes({ used_vision: true });
 

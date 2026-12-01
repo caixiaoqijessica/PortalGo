@@ -7,9 +7,15 @@ import { recordIssue } from "./observability/record";
 const DEFAULT_INTERVAL_SEC = 2;
 const DEFAULT_MAX_FRAMES = 20;
 
+/** Frame extraction on a short clip takes seconds; kill ffmpeg if it hangs. */
+const FFMPEG_TIMEOUT_MS = 60_000;
+
 function runCommand(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const proc = spawn(command, args, { windowsHide: true });
+    const proc = spawn(command, args, {
+      windowsHide: true,
+      timeout: FFMPEG_TIMEOUT_MS,
+    });
     let stderr = "";
     proc.stderr?.on("data", (d) => {
       stderr += d.toString();

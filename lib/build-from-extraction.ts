@@ -13,8 +13,12 @@ import type { ProgressReporter } from "./generation-progress";
 import {
   recordIssue,
   setRunAttributes,
+  timeRemainingMs,
   timeStage,
 } from "./observability/record";
+
+/** Below this much time left, stop geocoding/enriching and return the remaining names as-is. */
+const PLACE_MIN_REMAINING_MS = 25_000;
 
 function slugify(name: string): string {
   return name
@@ -90,6 +94,7 @@ async function buildPlaces(
   const places: Place[] = [];
   let geocodedCount = 0;
   let enrichedCount = 0;
+  let outOfTime = false;
   const total = extraction.places.length;
   const sourceText = extraction.sourceText;
   const destLabel = destination ?? "";
@@ -97,6 +102,28 @@ async function buildPlaces(
   for (let i = 0; i < extraction.places.length; i++) {
     const extracted = extraction.places[i];
     const id = `glm-${slugify(extracted.name)}-${i}`;
+
+    if (timeRemainingMs() < PLACE_MIN_REMAINING_MS) {
+      // Out of time budget: keep the name (and the video's own blurb) so the user still gets
+      // the list, but skip the map and details lookups.
+      if (!outOfTime) {
+        outOfTime = true;
+        recordIssue(
+          "geocode",
+          "DEADLINE_EXCEEDED",
+          `stopped looking up places at ${i + 1} of ${total}`
+        );
+      }
+      places.push({
+        id,
+        name: extracted.name,
+        confidence: extracted.confidence,
+        ...(extracted.whyVisit
+          ? { details: { whyVisit: extracted.whyVisit } }
+          : {}),
+      });
+      continue;
+    }
 
     onProgress?.({
       step: "geocode",

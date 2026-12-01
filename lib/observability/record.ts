@@ -26,6 +26,7 @@ export type RunAttributes = Partial<{
   platform: string;
   content_richness: string;
   used_vision: boolean;
+  cache_hit: boolean;
   places_extracted: number;
   places_geocoded: number;
   places_enriched: number;
@@ -36,6 +37,11 @@ export interface RunSink {
   addApiCall(metric: ApiMetric, n?: number): void;
   addStageMs(stage: StageId, ms: number): void;
   setAttributes(attrs: RunAttributes): void;
+  /** Per-run switches, e.g. "stop using Google geocoding after it was denied". */
+  isFlagged(name: string): boolean;
+  setFlag(name: string): void;
+  /** Milliseconds left before the run's soft deadline (can be negative). */
+  timeRemainingMs(): number;
 }
 
 export const RUN_STORAGE_KEY = Symbol.for("portalgo.run-storage");
@@ -85,6 +91,20 @@ export function countApiCall(metric: ApiMetric, n = 1): void {
 
 export function setRunAttributes(attrs: RunAttributes): void {
   currentRun()?.setAttributes(attrs);
+}
+
+/** True once `setRunFlag(name)` was called in the current run. Always false outside a run. */
+export function runFlag(name: string): boolean {
+  return currentRun()?.isFlagged(name) ?? false;
+}
+
+export function setRunFlag(name: string): void {
+  currentRun()?.setFlag(name);
+}
+
+/** Time left before the soft deadline. Infinity outside a run (browser, scripts). */
+export function timeRemainingMs(): number {
+  return currentRun()?.timeRemainingMs() ?? Number.POSITIVE_INFINITY;
 }
 
 /**

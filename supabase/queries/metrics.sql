@@ -1,8 +1,16 @@
 -- PortalGo product & reliability metrics.
 -- Run in the Supabase SQL editor. All queries exclude demo/mock runs (mode = 'live').
 -- Adjust the interval in each query as needed.
+--
+-- Status meanings:
+--   success   finished with a result and no fallback
+--   degraded  finished with a result, but a fallback fired
+--   failed    no result
+--   rejected  a guardrail refused the request (quota, rate limit, capacity, kill switch);
+--             NOT a reliability failure, so reliability queries exclude it.
+-- Requires migrations 20261201000000 and 20261202000000.
 
--- 1) Completion and clean-success rate by platform (last 7 days)
+-- 1) Completion and clean-success rate by platform (last 7 days, attempted runs only)
 --    completion = finished with a result (success or degraded); clean = no fallback used.
 select
   platform,
@@ -14,6 +22,7 @@ select
   round(100.0 * count(*) filter (where status = 'success') / count(*), 1)                as clean_success_pct
 from public.generation_runs
 where mode = 'live'
+  and status <> 'rejected'
   and created_at >= now() - interval '7 days'
 group by platform
 order by runs desc;
@@ -32,14 +41,15 @@ where r.mode = 'live'
 group by s.key
 order by p95_ms desc;
 
--- 2b) End-to-end latency of runs that completed
+-- 2b) End-to-end latency of runs that produced a result (cache hits excluded: they are ~instant)
 select
   count(*)                                                                          as runs,
   round((percentile_cont(0.5)  within group (order by total_ms))::numeric)          as p50_ms,
   round((percentile_cont(0.95) within group (order by total_ms))::numeric)          as p95_ms
 from public.generation_runs
 where mode = 'live'
-  and status <> 'failed'
+  and status in ('success', 'degraded')
+  and not cache_hit
   and created_at >= now() - interval '7 days';
 
 
@@ -58,11 +68,11 @@ group by failure_stage, error_code
 order by failed_runs desc;
 
 
--- 4) Degradation: which fallbacks fire, and how often (share of all live runs)
+-- 4) Degradation: which fallbacks fire, and how often (share of attempted live runs)
 --    e.g. GEOCODE_DENIED = Google geocoding rejected us and we fell back to Nominatim.
 with live_runs as (
   select * from public.generation_runs
-  where mode = 'live' and created_at >= now() - interval '7 days'
+  where mode = 'live' and status <> 'rejected' and created_at >= now() - interval '7 days'
 )
 select
   i ->> 'stage'                                                         as stage,
@@ -83,19 +93,22 @@ select
   sum((api_calls ->> 'nominatim')::int)                              as nominatim_calls
 from public.generation_runs
 where mode = 'live'
-  and status <> 'failed'
+  and status in ('success', 'degraded')
+  and not cache_hit
   and created_at >= now() - interval '7 days';
 
 
 -- 5) Cost per completed run (needs unit prices in api_cost_rates; defaults are 0)
---    Numerator includes spend on failed runs, so waste is visible.
+--    Numerator includes spend on failed runs, so waste is visible. Cache hits count as
+--    completed runs that cost ~nothing, which is exactly the saving the cache provides.
 select
   date_trunc('day', created_at)::date                                       as day,
-  count(*) filter (where status <> 'failed')                                as completed_runs,
+  count(*) filter (where status in ('success', 'degraded'))                 as completed_runs,
   round(sum(est_cost_usd), 4)                                               as total_cost_usd,
-  round(sum(est_cost_usd) / nullif(count(*) filter (where status <> 'failed'), 0), 5) as cost_per_completed_run_usd
+  round(sum(est_cost_usd) / nullif(count(*) filter (where status in ('success', 'degraded')), 0), 5) as cost_per_completed_run_usd
 from public.generation_run_costs
 where mode = 'live'
+  and status <> 'rejected'
   and created_at >= now() - interval '14 days'
 group by 1
 order by 1 desc;
@@ -110,7 +123,8 @@ select
 from public.generation_runs r
 join public.generation_run_costs c using (id)
 where r.mode = 'live'
-  and r.status <> 'failed'
+  and r.status in ('success', 'degraded')
+  and not r.cache_hit
   and r.created_at >= now() - interval '14 days'
 group by r.used_vision;
 
@@ -120,7 +134,7 @@ with per_user as (
   select email_hash, count(*) as runs
   from public.generation_runs
   where mode = 'live'
-    and status <> 'failed'
+    and status in ('success', 'degraded')
     and email_hash is not null
     and created_at >= now() - interval '14 days'
   group by email_hash
@@ -133,7 +147,7 @@ select
 from per_user;
 
 
--- 7) Compare releases (canary check): outcome by app_version
+-- 7) Compare releases (canary check): outcome by app_version (attempted runs only)
 select
   coalesce(app_version, 'local') as app_version,
   count(*)                                                                                as runs,
@@ -141,9 +155,52 @@ select
   round((percentile_cont(0.95) within group (order by total_ms))::numeric)                as p95_ms
 from public.generation_runs
 where mode = 'live'
+  and status <> 'rejected'
   and created_at >= now() - interval '14 days'
 group by 1
 order by max(created_at) desc;
+
+
+-- 8) Guardrails: what is being refused, per day (tune limits from this)
+select
+  date_trunc('day', created_at)::date as day,
+  error_code,
+  count(*)                            as refused,
+  count(distinct email_hash)          as distinct_users
+from public.generation_runs
+where status = 'rejected'
+  and created_at >= now() - interval '14 days'
+group by 1, 2
+order by 1 desc, refused desc;
+
+-- 8b) Daily budget burn: runs that did real work (not cache hits, not refused) per day.
+--     Compare with DAILY_RUN_BUDGET; sustained > 80 % means raise it or find out why.
+select
+  date_trunc('day', created_at)::date as day,
+  count(*) filter (where status in ('success', 'degraded', 'failed') and not cache_hit) as paid_runs
+from public.generation_runs
+where mode = 'live'
+  and created_at >= now() - interval '14 days'
+group by 1
+order by 1 desc;
+
+
+-- 9) Result cache: hit rate and what it saved (needs prices in api_cost_rates)
+with live_runs as (
+  select r.*, c.est_cost_usd
+  from public.generation_runs r
+  join public.generation_run_costs c using (id)
+  where r.mode = 'live' and r.status in ('success', 'degraded')
+    and r.created_at >= now() - interval '14 days'
+)
+select
+  count(*)                                                       as completed_runs,
+  count(*) filter (where cache_hit)                              as cache_hits,
+  round(100.0 * count(*) filter (where cache_hit) / nullif(count(*), 0), 1) as cache_hit_pct,
+  -- Each hit avoided one pipeline run costing roughly the average uncached run.
+  round(count(*) filter (where cache_hit)
+        * coalesce(avg(est_cost_usd) filter (where not cache_hit), 0), 4)   as est_saved_usd
+from live_runs;
 
 
 -- Retention: run this on a schedule (e.g. monthly) to keep only 90 days of rows.

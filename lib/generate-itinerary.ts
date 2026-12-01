@@ -12,7 +12,15 @@ import type { CityKey, GenerationGoal, Itinerary } from "./types";
 import { detectCityFromUrl, normalizeVideoUrl } from "./url-utils";
 import { isZhipuConfigured } from "./zhipu";
 import { fetchVideoContext, toExtractionDebug } from "./video-context";
-import { setRunAttributes, timeStage } from "./observability/record";
+import {
+  setRunAttributes,
+  timeRemainingMs,
+  timeStage,
+} from "./observability/record";
+import { PipelineError } from "./observability/error-codes";
+
+/** Starting extraction with less than this left risks the LLM call outliving the run's budget. */
+const EXTRACT_MIN_REMAINING_MS = 50_000;
 
 async function generateFromMock(
   videoUrl: string,
@@ -54,6 +62,7 @@ async function generateFromMock(
       days: [],
       createdAt: new Date().toISOString(),
       goal: "places",
+      isDemo: true,
     };
   }
 
@@ -61,6 +70,7 @@ async function generateFromMock(
   return {
     ...createItineraryFromTemplate(template, normalizedUrl, id),
     goal: "itinerary",
+    isDemo: true,
   };
 }
 
@@ -71,7 +81,22 @@ export async function generateFromVideo(
 ): Promise<Itinerary> {
   const normalizedUrl = normalizeVideoUrl(videoUrl);
 
-  if (!isZhipuConfigured() || isDemoVideoUrl(normalizedUrl)) {
+  const isDemoUrl = isDemoVideoUrl(normalizedUrl);
+
+  if (
+    !isDemoUrl &&
+    !isZhipuConfigured() &&
+    process.env.NODE_ENV === "production"
+  ) {
+    // Fail loudly: never present sample data as if it were extracted from the user's video.
+    throw new PipelineError(
+      "LLM_NOT_CONFIGURED",
+      "extract",
+      "ZHIPU_API_KEY is missing in production; refusing to serve demo data for a real link"
+    );
+  }
+
+  if (isDemoUrl || !isZhipuConfigured()) {
     return generateFromMock(normalizedUrl, goal, onProgress);
   }
 
@@ -89,6 +114,14 @@ export async function generateFromVideo(
     progress: 70,
     detail: "Names from caption or on-screen text",
   });
+
+  if (timeRemainingMs() < EXTRACT_MIN_REMAINING_MS) {
+    throw new PipelineError(
+      "DEADLINE_EXCEEDED",
+      "extract",
+      "not enough time left to extract places"
+    );
+  }
 
   const extraction = await timeStage("extract", () =>
     extractPlacesFromVideo(context, goal)

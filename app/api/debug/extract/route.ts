@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hasAdminBearer } from "@/lib/admin-auth";
 import { fetchVideoContext, toExtractionDebug } from "@/lib/video-context";
 import { isZhipuConfigured } from "@/lib/zhipu";
 import { normalizeVideoUrl } from "@/lib/url-utils";
@@ -10,6 +11,13 @@ export const maxDuration = 300;
  * POST { "videoUrl": "https://www.tiktok.com/..." }
  */
 export async function POST(request: Request) {
+  // This runs yt-dlp, ffmpeg and paid vision calls for whoever calls it, so it is never
+  // public in production: it needs `Authorization: Bearer <ADMIN_TOKEN>` and otherwise
+  // looks like it doesn't exist. Local development stays open.
+  if (process.env.NODE_ENV === "production" && !hasAdminBearer(request)) {
+    return new Response("Not found", { status: 404 });
+  }
+
   try {
     const body = await request.json();
     const videoUrl = body?.videoUrl as string | undefined;

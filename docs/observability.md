@@ -1,82 +1,189 @@
-# PortalGo observability
+# PortalGo observability and guardrails
 
-How we know whether PortalGo is working, where it breaks, and what it costs.
+How we know whether PortalGo is working, where it breaks, what it costs, and how it protects
+itself from runaway cost and abuse.
 
 ```
-browser ──► /api/generate ──► RunTracker (per request, via AsyncLocalStorage)
-                                 │  stage timings · API call counts · issues · outcome
-                                 ▼
-                       one structured log line  +  one row in Supabase `generation_runs`
-                                 │
-              ┌──────────────────┼───────────────────┐
-              ▼                  ▼                   ▼
-   /admin/runs console     SQL (supabase/queries)   GA4 funnel (browser events)
+browser ──► /api/generate
+              │  1 kill switch (env or console)         ─► refuse: 503 GENERATION_PAUSED
+              │  2 result cache (same video)            ─► serve instantly, no quota, no cost
+              │  3 quota + IP limit + daily budget      ─► refuse: 429 / 503 (fails closed)
+              ▼
+          pipeline in a RunTracker (stage timings · API call counts · issues · deadline)
+              │   timeouts + retries on every upstream call
+              ▼
+   structured log line  +  row in Supabase `generation_runs`  +  list saved in Firestore
+              │
+   ┌──────────┼──────────────────┐
+   ▼          ▼                  ▼
+/admin/runs   SQL (supabase/     GA4 funnel
+console       queries)           (browser events)
 ```
 
 ## Setup
 
-1. **Create the tables.** Run `supabase/migrations/20261201000000_generation_runs.sql` in the
-   Supabase SQL editor (or `supabase db push`). It enables row-level security with no
-   policies, so only the server's service-role key can read or write.
+1. **Run both migrations** in the Supabase SQL editor, in order:
+   `supabase/migrations/20261201000000_generation_runs.sql`, then
+   `20261202000000_run_guardrails.sql` (adds the `rejected` status and `cache_hit`). Row-level
+   security is on with no policies, so only the server's service-role key can read or write.
 2. **Set env vars** (see `.env.local.example`):
    - `SUPABASE_SERVICE_ROLE_KEY` — server only, never `NEXT_PUBLIC_`.
-   - `RUN_LOG_HASH_SALT` — any long random string; used to pseudonymise emails.
-   - `ADMIN_TOKEN` — at least 16 characters. Unset or shorter = console and deep health
-     check are disabled (secure by default).
-3. **Price your API calls.** `api_cost_rates` defaults to `0`. Fill in each provider's
-   *current* price per call before quoting cost figures.
-4. **Register GA4 custom dimensions** (GA4 → Admin → Custom definitions → event-scoped):
-   `platform`, `error_code`, `method`, `action`. Without this the parameters are collected
-   but not reportable.
+   - `RUN_LOG_HASH_SALT` — any long random string; pseudonymises emails and IPs.
+   - `ADMIN_TOKEN` — at least 16 characters. Unset or shorter = console, deep health check and
+     the debug endpoint are all disabled (secure by default).
+   - Optional guardrail knobs (below).
+3. **Add Firestore TTL policies** (Firebase console → Firestore → TTL) on the `expireAt` field for the
+   collections `usage_counters`, `result_cache` and `itineraries`. Until then old documents are
+   simply ignored on read, not deleted.
+4. **Price your API calls.** `api_cost_rates` defaults to `0`. Fill in each provider's *current*
+   price per call before quoting cost figures.
+5. **Register GA4 custom dimensions** (GA4 → Admin → Custom definitions → event-scoped):
+   `platform`, `error_code`, `method`, `action`, `is_demo`. Without this the parameters are
+   collected but not reportable.
 
 Without Supabase the app still works: each run writes one JSON log line (visible in the
 Vercel/host log) and nothing else.
+
+## Guardrails
+
+Checked in this order, before any paid work starts. Cache hits and demo links bypass 3.
+
+| # | Guardrail | Refusal | HTTP | Default |
+|---|-----------|---------|------|---------|
+| 1 | Kill switch: `GENERATION_ENABLED=false` (hard) or the console toggle | `GENERATION_PAUSED` | 503 | on |
+| 2 | Result cache: same video again is free | — | 200 | 7 days |
+| 3a | Per-IP rate limit | `RATE_LIMITED` | 429 | 30 / hour |
+| 3b | Per-user daily quota (by email) | `DAILY_QUOTA_EXCEEDED` | 429 | 10 / day |
+| 3c | Global daily budget (cost ceiling) | `CAPACITY_REACHED` | 503 | 300 / day |
+
+The defaults are **starting points, not numbers from usage data**. Tune them from query 8 in
+`metrics.sql` once there is traffic. Limits reset at UTC boundaries; refusals carry `Retry-After`.
+
+Rules worth knowing:
+- **Fails closed.** If the counters can't be checked (Firestore down) the request is refused with
+  `GUARDRAIL_CHECK_FAILED` instead of starting unmetered paid work. The kill-switch *flag* read
+  fails open, because a flaky flag read shouldn't pause the whole app (and the counter check that
+  follows is what protects cost).
+- **Refunds.** A slot is returned when the run failed for a reason that isn't the user's: LLM or
+  network failures, a missing key, hitting the deadline. It is kept when the *video* was the
+  problem (`NO_PLACES_FOUND`, `INSUFFICIENT_SOURCE_TEXT`), because the work was done.
+- **Demo links** and mock output don't use quota.
+- **Generation count** (Firestore `leads.generationCount`) now increments only when the user
+  actually received a result (including cache hits), not on every attempt.
+- Counters are atomic: one Firestore transaction checks every limit and increments all of them,
+  so concurrent requests can't slip past a limit.
+- Counter keys hold only HMAC hashes of the email and IP.
+- **IP trust.** The IP comes from `x-forwarded-for`, which Vercel sets itself. Behind any other
+  proxy a client could spoof it; configure the proxy to overwrite the header.
+
+### Kill switch in the console
+
+`/admin/runs` → **Controls**: shows running/paused and why, runs started today vs the budget, the
+configured limits, and a pause/resume button. Pausing needs an explicit confirmation tick; every
+change is written to the `admin_audit` collection and shown under "Recent changes". If it was
+paused with the environment variable, the console says so and can't override it. The console
+action re-checks the admin session itself, because server actions are public endpoints.
+
+## Reliability: timeouts, retries and the degradation ladder
+
+Every upstream call has a hard timeout; transient failures (network errors, timeouts, 408/429/5xx)
+get bounded retries with exponential backoff and jitter. Retries are recorded as `UPSTREAM_RETRIED`
+(info, so a flaky dependency is visible without degrading the run).
+
+| Call | Timeout | Retries |
+|------|---------|---------|
+| LLM extraction / highlight (Zhipu) | 45 s | 1 |
+| Vision model (up to 20 frames) | 60 s | 0 (falls back across models) |
+| Google geocoding / Places | 8 s / 10 s | 1 |
+| Nominatim | 10 s | 0 (strict usage policy) |
+| TikTok page / oEmbed | 12 s / 8 s | 0 |
+| yt-dlp download / ffmpeg | 90 s / 60 s | 0 |
+
+**Soft deadline** (`RUN_DEADLINE_MS`, default 250 s; the platform kills the function at 300 s and
+would leave no result and no log). Optional work is dropped as time runs out:
+- Not enough time left for the vision fallback (< 100 s) → skipped, `DEADLINE_EXCEEDED` recorded.
+- Not enough time to start extraction (< 50 s) → fails cleanly, slot refunded.
+- Out of time while looking up places (< 25 s) → remaining places are returned by name (with the
+  video's own blurb) but without map pin or details; run is `degraded`, not `failed`.
+
+**Stop paying for doomed calls.** After Google geocoding or Places is denied (API off, key
+restricted, quota), the rest of that run skips Google instead of repeating the failure for every
+query and place (`GEOCODE_DENIED` / `PLACES_ENRICH_FAILED` are recorded once).
+
+**The ladder**, best to worst: full result → fallback geocoder (Nominatim) → names without
+details → caption-only (no vision) → clean failure with a retry hint. A run that used any fallback
+is `degraded`, so quality problems are measured rather than hidden. Demo data is never used to
+paper over a real failure: in production a missing AI key fails loudly (`LLM_NOT_CONFIGURED`) for
+real links, and sample output is always labelled "Demo data" in the UI.
+
+## Result cache and share links
+
+- A finished list is saved in Firestore (`itineraries/{id}`, 30 days) so share links work across
+  devices: the page asks `GET /api/itineraries/:id` when the browser doesn't have the list.
+- The same video pasted in a different form (`youtu.be/ID`, `watch?v=ID`, `shorts/ID`, TikTok
+  with tracking params, Instagram `reel`/`p`…) maps to one key, so it is served from cache
+  (`result_cache`, `CACHE_TTL_HOURS`) with no pipeline work, no quota and no paid calls.
+- **Only clean successes are cached.** A degraded result isn't pinned for days; retrying may do
+  better. It is still saved for sharing.
+- Bump `PIPELINE_VERSION` in `lib/cache/result-store.ts` whenever extraction logic or prompts
+  change, so stale results aren't served.
+- Cached place details (hours, ratings) can age up to the TTL; that is the trade-off for cost.
+- Ids are random UUIDs and lists contain only public data (no email).
 
 ## What a run record contains
 
 | Field | Meaning |
 |-------|---------|
-| `status` | `success` (no fallback used) · `degraded` (finished, but a fallback fired) · `failed` |
-| `mode` | `live`, or `mock` when demo data was served (no AI key, or a demo link). Filter mock out of every KPI. |
+| `status` | `success` (no fallback) · `degraded` (result, but a fallback fired) · `failed` · `rejected` (a guardrail refused it; **not** a reliability failure, so rates exclude it) |
+| `mode` | `live`, or `mock` when demo data was served. Filter mock out of every KPI. |
+| `cache_hit` | Served from the result cache: no pipeline work, no paid calls |
 | `platform` | `tiktok` / `instagram` / `youtube` / `unknown` |
-| `failure_stage`, `error_code` | Where and why a failed run stopped (taxonomy below) |
-| `stage_ms` | Self-time per stage: `caption`, `vision`, `extract`, `geocode`, `enrich`. Vision runs *inside* caption, so its time is subtracted from caption. |
+| `failure_stage`, `error_code` | Where and why a failed run stopped; `failure_stage` is null for rejections |
+| `stage_ms` | Self-time per stage: `caption`, `vision`, `extract`, `geocode`, `enrich` (vision is subtracted from caption) |
 | `total_ms` | End-to-end server time |
 | `places_extracted / geocoded / enriched` | Quality funnel inside a run |
 | `used_vision`, `content_richness` | Did the caption suffice, or did we need the expensive path? |
 | `api_calls` | Counts of paid or quota-limited calls: `zhipu_chat`, `zhipu_vision`, `vision_frames`, `google_geocode`, `google_places`, `nominatim` |
 | `issues` | Non-fatal problems: `{stage, code, count, message}`, max 25 distinct per run |
-| `email_hash` | HMAC-SHA256 of the email — repeat-use counting only; never shown in the console |
+| `email_hash` | HMAC-SHA256 of the email, for repeat-use counting; never shown in the console |
 | `video_url` | The public link submitted (for reproducing failures) |
-| `app_version` | Commit SHA on Vercel — compare outcomes across releases (canary check) |
+| `app_version` | Commit SHA on Vercel, to compare outcomes across releases |
 
 ## Error taxonomy
 
-Codes live in `lib/observability/error-codes.ts`; keep them stable because dashboards and
-alerts key on them. **Fatal** codes are shown to the user (with a retry hint); **degrading**
-and **info** codes are only recorded.
+Codes live in `lib/observability/error-codes.ts`; keep them stable because dashboards and alerts
+key on them. **Fatal** and **reject** codes are shown to the user; **degrading** and **info** are
+only recorded.
 
 | Code | Severity | First thing to check |
 |------|----------|----------------------|
-| `LEAD_STORE_FAILED` | fatal | Firebase env vars / Firestore status |
+| `GUARDRAIL_CHECK_FAILED` | fatal | Firestore reachable? (guardrails fail closed) |
 | `LLM_NOT_CONFIGURED` | fatal | `ZHIPU_API_KEY` set in the deployed env? |
-| `INSUFFICIENT_SOURCE_TEXT` | fatal | Expected for videos with no caption; spike = scraping broke |
-| `NO_PLACES_FOUND` | fatal | Detail says how many candidates the model returned vs kept after the hallucination filter |
+| `INSUFFICIENT_SOURCE_TEXT` | fatal (video's fault) | Expected for videos with no caption; a spike = scraping broke |
+| `NO_PLACES_FOUND` | fatal (video's fault) | Detail says candidates returned vs kept after the hallucination filter |
 | `LLM_RATE_LIMITED` | fatal | Zhipu quota / concurrency |
-| `LLM_REQUEST_FAILED` | fatal | Zhipu outage, bad key, network |
+| `LLM_REQUEST_FAILED` | fatal | Zhipu outage, bad key, timeout (after the retry) |
 | `LLM_BAD_JSON` | fatal | Model returned unparseable output; check model/version change |
 | `INTERNAL_ERROR` | fatal | A bug: read `error_message` in the log line |
+| `GENERATION_PAUSED` | reject | Kill switch: console flag or `GENERATION_ENABLED` |
+| `CAPACITY_REACHED` | reject | Daily budget hit; raise it or investigate why |
+| `DAILY_QUOTA_EXCEEDED` | reject | One user hit their daily limit |
+| `RATE_LIMITED` | reject | One IP hit its hourly limit |
+| `DEADLINE_EXCEEDED` | degrading | Run hit its soft deadline; check slow stages in `stage_ms` |
+| `LEAD_STORE_FAILED` | degrading | Usage counter on `leads` couldn't be updated |
 | `PLATFORM_BLOCKED` | degrading | TikTok returned 401/403/429 to our server |
-| `PLATFORM_PARSE_FAILED` | degrading | TikTok page markup changed (or a challenge page) — **highest-risk scraper failure** |
+| `PLATFORM_PARSE_FAILED` | degrading | TikTok markup changed (or a challenge page): **highest-risk scraper failure** |
 | `VIDEO_PAGE_UNREACHABLE` | degrading | Network, or no metadata from any oEmbed provider |
-| `VIDEO_DOWNLOAD_FAILED` | degrading | yt-dlp failing / blocked; is the binary present in the deploy? |
-| `FRAME_EXTRACTION_FAILED` | degrading | ffmpeg missing or video unreadable |
+| `VIDEO_DOWNLOAD_FAILED` | degrading | yt-dlp failing / blocked / timed out; is the binary in the deploy? |
+| `FRAME_EXTRACTION_FAILED` | degrading | ffmpeg missing, timed out, or video unreadable |
 | `VISION_FAILED` | degrading | Zhipu vision error or rate limit |
-| `GEOCODE_DENIED` | degrading | Google Geocoding API not enabled, key restricted, or quota hit. Each denied query is also a wasted call. |
+| `GEOCODE_DENIED` | degrading | Google Geocoding API not enabled, key restricted, or quota hit |
 | `GEOCODE_REQUEST_FAILED` | degrading | Non-OK from Google/Nominatim |
 | `GEOCODE_NO_RESULT` | degrading | Some places have no coordinates (shown without a pin) |
 | `PLACES_ENRICH_FAILED` | degrading | Places API (New) not enabled / key restricted; body text is in `issues.message` |
-| `PERSIST_FAILED` | degrading | Supabase `itineraries` table missing or unreachable (share links) |
+| `PERSIST_FAILED` | degrading | The list couldn't be saved to Firestore (share links) |
+| `UPSTREAM_RETRIED` | info | A transient failure was retried successfully; frequent = flaky dependency |
+| `CACHE_UNAVAILABLE` | info | Cache read failed; treated as a miss |
 | `OEMBED_UNAVAILABLE` | info | Routine oEmbed miss |
 | `HIGHLIGHT_FAILED` | info | A per-place blurb couldn't be generated |
 
@@ -84,27 +191,30 @@ Client-side only (GA4, never stored server-side): `NETWORK_ERROR`, `STREAM_INTER
 
 ## Metrics and queries
 
-`supabase/queries/metrics.sql` contains the queries behind the product brief's metrics:
-completion/clean-success rate by platform, p50/p95 per stage, top failure reasons,
-fallback frequency and geocode coverage, cost per completed run, vision-vs-no-vision cost
-and latency, repeat usage, and outcome by release.
+`supabase/queries/metrics.sql` holds the queries behind the product brief's metrics: completion and
+clean-success rate by platform, p50/p95 per stage, top failure reasons, fallback frequency and
+geocode coverage, cost per completed run, vision-vs-no-vision cost, repeat usage, outcome by
+release, **refusals per day, daily budget burn, and cache hit rate and savings**. Reliability
+queries exclude `rejected` runs.
 
-### Suggested alert thresholds (starting points — tune after a week of data)
+### Suggested alert thresholds (starting points; tune after a week of data)
 
 | Signal | Threshold | Why |
 |--------|-----------|-----|
-| Completion rate (live, 1 h, ≥ 10 runs) | < 80 % | Core promise is failing |
+| Completion rate (live, attempted, 1 h, ≥ 10 runs) | < 80 % | Core promise is failing |
 | `PLATFORM_PARSE_FAILED` share of runs | > 20 % in 1 h | Scraper broke |
-| `GEOCODE_DENIED` / `PLACES_ENRICH_FAILED` present | any | Config regression; also burns quota |
-| p95 total latency | > 120 s | Approaching the 300 s function limit |
+| `GEOCODE_DENIED` / `PLACES_ENRICH_FAILED` present | any | Config regression |
+| Daily budget burn (query 8b) | > 80 % of `DAILY_RUN_BUDGET` | About to refuse real users |
+| `CAPACITY_REACHED` or `GUARDRAIL_CHECK_FAILED` | any | Users are being turned away |
+| p95 total latency | > 120 s | Approaching the soft deadline |
 | Health check | `status != ok` for 2 checks | Missing config or dependency down |
 
-Alerting itself is not wired yet (Phase 2); today these are checked in `/admin/runs` or SQL.
+Alert routing isn't wired yet; today these are checked in `/admin/runs` or SQL.
 
 ## GA4 funnel events
 
-All events are sent from the browser through `lib/analytics.ts`. **No emails, URLs or other
-personal data are ever included.**
+Sent from the browser through `lib/analytics.ts`. **No emails, URLs or other personal data are
+ever included.**
 
 | Event | When | Params |
 |-------|------|--------|
@@ -112,8 +222,8 @@ personal data are ever included.**
 | `email_submitted` | Email accepted and stored | — |
 | `generation_started` | Pipeline request sent | `platform` |
 | `generation_succeeded` | Result received | `platform`, `places_count`, `geocoded_count`, `duration_ms` |
-| `generation_failed` | Error received | `platform`, `error_code`, `retryable`, `duration_ms` |
-| `places_viewed` | Result page loaded | `places_count`, `geocoded_count` |
+| `generation_failed` | Error received (includes refusals) | `platform`, `error_code`, `retryable`, `duration_ms` |
+| `places_viewed` | Result page loaded | `is_demo`, `places_count`, `geocoded_count` |
 | `place_selection_changed` | A place or "select all" toggled | `action`, `selected_count`, `total_count` |
 | `export_opened` | "Save to Google Maps" clicked | `selected_count` |
 | `export_completed` | KML / copy / tabs succeeded | `method`, `place_count` |
@@ -121,10 +231,8 @@ personal data are ever included.**
 | `start_over_clicked` | "Start Over" clicked | — |
 
 Funnel (GA4 Explore → Funnel exploration): `link_submitted` → `generation_succeeded` →
-`places_viewed` → `export_completed`.
-Page views (`page_view`) are collected automatically and cover landing traffic.
-
-There is no share-link feature yet, so there is no share event.
+`places_viewed` → `export_completed`. Page views are collected automatically. There is no share
+button yet, so no share event.
 
 ## Health check
 
@@ -137,61 +245,68 @@ There is no share-link feature yet, so there is no share event.
 ```
 
 - `unavailable` (HTTP 503): Firebase not configured, so generation cannot work.
-- `degraded` (HTTP 200): serving **mock/demo data** because `ZHIPU_API_KEY` is missing — a
-  silent production failure that a plain "is it up" check would miss.
-- Only booleans are exposed — never values.
+- `degraded` (HTTP 200): serving **mock/demo data** because `ZHIPU_API_KEY` is missing — a silent
+  production failure a plain "is it up" check would miss.
+- Only booleans are exposed, never values.
 
 `GET /api/health?deep=1` with `Authorization: Bearer <ADMIN_TOKEN>` also pings Firestore and the
-run-log table (4 s timeout each) and returns per-check latency. Use it for synthetic checks,
-not high-frequency pings.
+run-log table (4 s timeout each) and returns per-check latency. Use it for synthetic checks.
 
-### Uptime monitor (manual step — needs an account)
+### Uptime monitor (manual step: needs an account)
 
 1. Create a free monitor in UptimeRobot, Better Stack or similar.
 2. URL: `https://<your-domain>/api/health`, interval 1–5 min.
-3. Alert when the response is not HTTP 200 **or** the body does not contain `"status":"ok"`
-   (this also catches mock-mode `degraded`).
+3. Alert when the response is not HTTP 200 **or** the body doesn't contain `"status":"ok"`.
 4. Optional second monitor on `?deep=1` with the bearer header, every 15 min.
 
 ## Admin console
 
-`/admin/runs` (not linked anywhere, `noindex`): summary cards (runs, completion, clean
-success, p50/p95), top failures, fallbacks used, stage latency, and a filterable table
-(window, status, failed stage, platform, live vs demo).
+`/admin/runs` (not linked anywhere, `noindex`): the **Controls** panel above, summary cards
+(attempted runs, completion, clean success, p50/p95, cache hits, refusals), top failures, refusals,
+fallbacks used, stage latency, and a filterable table (window, status, failed stage, platform, live
+vs demo).
 
 Security model:
 - Disabled (404) unless `ADMIN_TOKEN` is set to ≥ 16 characters.
 - Sign-in compares the token in constant time and stores only an HMAC-derived value in an
-  `httpOnly`, `SameSite=Strict`, `/admin`-scoped cookie (8 h). The token itself never reaches
-  the browser.
+  `httpOnly`, `SameSite=Strict`, `/admin`-scoped cookie (8 h). The token never reaches the browser.
 - Reads use the service-role key on the server; email hashes are never selected.
-- Known limit: no login rate limiting yet. Use a long random token (e.g. `openssl rand -hex 24`).
+- `/api/debug/extract` (runs yt-dlp, ffmpeg and paid vision calls) returns 404 in production unless
+  called with `Authorization: Bearer <ADMIN_TOKEN>`; local development stays open.
+- Known limit: no login rate limiting yet. Use a long random token (`openssl rand -hex 24`).
 
 ## Privacy and retention
 
-- Emails are stored only as HMAC hashes in the run log (plain emails remain in the Firestore
-  `leads` collection, as before).
-- `video_url` is the public link the user submitted; it is visible only in the admin console.
-- Error messages are scrubbed for `key=`/`token=` query params and `Bearer` tokens and capped
-  at 300 characters.
-- Keep 90 days: run the delete statement at the bottom of `metrics.sql` monthly.
+- Emails are stored only as HMAC hashes in the run log and counter keys (plain emails remain in
+  the Firestore `leads` collection, as before). IPs are stored only as hashes, in counter keys.
+- `video_url` is the public link the user submitted; visible only in the admin console.
+- Error messages are scrubbed for `key=`/`token=` query params and `Bearer` tokens, capped at 300 chars.
+- Keep 90 days of run rows: run the delete statement at the bottom of `metrics.sql` monthly.
 
-## Runbook: "it's not working"
+## Runbook
 
-1. `/api/health` — `unavailable` or `degraded`? Fix config first.
-2. `/admin/runs` → last 24 h → filter `failed`. Which stage and code dominate?
-3. Open one failed row: the `issues` column shows the root cause chain (e.g.
-   `vision · VIDEO_DOWNLOAD_FAILED` followed by `extract · INSUFFICIENT_SOURCE_TEXT`).
-4. Match the code in the table above, fix, then confirm the next runs are `success`.
+**"It's not working"**
+1. `/api/health`: `unavailable` or `degraded`? Fix config first.
+2. `/admin/runs` → Controls: is generation paused, or is the daily budget used up?
+3. Runs table → last 24 h → filter `failed`. Which stage and code dominate?
+4. Open one failed row: `issues` shows the root-cause chain (e.g. `vision · VIDEO_DOWNLOAD_FAILED`
+   then `extract · INSUFFICIENT_SOURCE_TEXT`). Match the code in the table above.
 5. Compare `app_version` before/after a deploy to decide on rollback.
 
-## Known gaps (next phase)
+**"Costs are spiking"**
+1. Pause generation from the console (one click, audited), then investigate.
+2. Query 8 (who is being refused) and 8b (budget burn); query 5 for cost per run.
+3. Lower `DAILY_RUN_BUDGET` / `DAILY_RUNS_PER_USER` / `HOURLY_RUNS_PER_IP` and redeploy.
 
-- No timeouts or retries on external calls; a hung call can run to the 300 s limit.
-- `/api/debug/extract` is still public in production; gate it with the admin helpers.
-- No rate limiting or budget kill switch on `/api/generate`.
-- `generationCount` in Firestore still counts attempts, not successes.
-- Google geocoding keeps trying every query variant after a `REQUEST_DENIED`; stopping after the
-  first denial would save wasted calls (visible today as `google_geocode` counts).
-- Sentry / alert routing not wired (needs an account and DSN).
-- The `itineraries` table for share links has no migration yet.
+## Known gaps
+
+- Alerts aren't routed anywhere; Sentry isn't wired (needs an account and DSN).
+- No login rate limiting on the admin console.
+- Limits are per email and per IP; an attacker with many emails and IPs is limited only by the
+  global daily budget, which is the intended last line of defence.
+- The Places photo URLs embed the Places/Maps API key and are sent to browsers. Make sure that key
+  is HTTP-referrer restricted (a proxy route for photos would remove the exposure).
+- Firestore TTL policies, the uptime monitor and GA4 dimensions are manual setup steps.
+- Scraping TikTok and downloading videos may conflict with the platforms' terms; get a review
+  before any public launch.
+- Nothing has been load-tested; all numbers here are starting points.

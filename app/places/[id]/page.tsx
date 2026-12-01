@@ -47,6 +47,7 @@ export default function PlacesPage() {
         const attractions = attractionPlaces(data.places);
         setCheckedIds(new Set(attractions.map((p) => p.id)));
         trackEvent("places_viewed", {
+          is_demo: Boolean(data.isDemo),
           places_count: attractions.length,
           geocoded_count: attractions.filter((p) => p.lat != null).length,
         });
@@ -145,6 +146,14 @@ export default function PlacesPage() {
           </h1>
           {!isUnknownLocation(loaded.destination) && (
             <p className="text-violet-600">{loaded.destination}</p>
+          )}
+          {loaded.isDemo && (
+            <p
+              role="status"
+              className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900"
+            >
+              Demo data — this is a sample list, not places extracted from a real link.
+            </p>
           )}
           <a
             href={loaded.videoUrl}

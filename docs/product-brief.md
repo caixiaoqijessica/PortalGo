@@ -65,7 +65,7 @@ end in an export action.
 |------|-----------|--------|------------|
 | TikTok/Instagram page markup changes break caption scraping | High | High | Parse-failure error code + alert on spike (Phase 1); fallback ladder |
 | External API quota/denial (Google, Zhipu) | Medium | High | Error taxonomy, health check, budget cap (Phase 2) |
-| Abuse of public endpoints drives cost | Medium | High | Auth-gate debug endpoint, rate limits, kill switch (Phase 2) |
+| Abuse of public endpoints drives cost | Medium | High | Built in Phase 2: debug endpoint gated, per-user/per-IP limits, global daily budget, audited kill switch, same-video cache. Limits are untuned starting points. |
 | Extraction hallucinates places | Medium | Medium | Evidence check already in pipeline; track edits/deselects |
 | Platform ToS on downloading videos | Medium | High | Legal review before any public launch |
 

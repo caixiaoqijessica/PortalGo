@@ -1,4 +1,5 @@
 import type { Itinerary } from "./types";
+import { fetchWithTimeout } from "./http";
 import { fetchItineraryFromSupabase, upsertItineraryToSupabase } from "./supabase/client";
 
 const STORAGE_PREFIX = "portalgGo:itinerary:";
@@ -63,6 +64,22 @@ export async function getItinerary(id: string): Promise<Itinerary | null> {
   if (fromLocal) {
     saveItineraryToSession(fromLocal);
     return fromLocal;
+  }
+
+  // Server-side copy (Firestore): lets a share link open on another device or browser.
+  try {
+    const response = await fetchWithTimeout(
+      `/api/itineraries/${encodeURIComponent(id)}`,
+      undefined,
+      { timeoutMs: 8_000 }
+    );
+    if (response.ok) {
+      const fromServer = (await response.json()) as Itinerary;
+      saveItineraryEverywhere(fromServer);
+      return fromServer;
+    }
+  } catch {
+    // Offline or temporarily unavailable: fall through to the optional Supabase copy.
   }
 
   try {

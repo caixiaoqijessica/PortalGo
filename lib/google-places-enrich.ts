@@ -1,6 +1,15 @@
 import type { PlaceDetails } from "./types";
 import { isGenericWhyVisit, pickBestWhyVisit } from "./place-highlight";
-import { countApiCall, recordIssue } from "./observability/record";
+import {
+  countApiCall,
+  recordIssue,
+  runFlag,
+  setRunFlag,
+} from "./observability/record";
+import { fetchWithTimeout } from "./http";
+
+/** Set for the rest of a run once Google rejects the Places key, so we stop calling it. */
+const PLACES_DENIED_FLAG = "google_places_denied";
 
 const PLACES_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
 const FOOD_TYPES = new Set([
@@ -237,13 +246,14 @@ export async function fetchGooglePlaceDetails(
 ): Promise<PlaceDetails | null> {
   const apiKey = getPlacesApiKey();
   if (!apiKey) return null;
+  if (runFlag(PLACES_DENIED_FLAG)) return null;
 
   const textQuery = destination ? `${name}, ${destination}` : name;
 
   countApiCall("google_places");
 
   try {
-    const response = await fetch(PLACES_SEARCH_URL, {
+    const response = await fetchWithTimeout(PLACES_SEARCH_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -261,11 +271,15 @@ export async function fetchGooglePlaceDetails(
           },
         },
       }),
-    });
+    }, { timeoutMs: 10_000, retries: 1, backoffMs: 500, stage: "enrich" });
 
     if (!response.ok) {
       // Google's error body says why (API not enabled, key restricted, quota…).
       const body = await response.text().catch(() => "");
+      // 401/403 = key rejected or API disabled: every later place would fail the same way.
+      if (response.status === 401 || response.status === 403) {
+        setRunFlag(PLACES_DENIED_FLAG);
+      }
       recordIssue(
         "enrich",
         "PLACES_ENRICH_FAILED",

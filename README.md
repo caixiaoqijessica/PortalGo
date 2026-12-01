@@ -72,7 +72,13 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Google Analytics 4 measurement ID (e.g. `G-ZZVJ9PXLP8`) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional, **server only**: writes/reads the `generation_runs` run log |
 | `RUN_LOG_HASH_SALT` | Optional: salt for hashing emails in the run log |
-| `ADMIN_TOKEN` | Optional (≥ 16 chars): enables `/admin/runs` and `/api/health?deep=1`; unset = disabled |
+| `ADMIN_TOKEN` | Optional (≥ 16 chars): enables `/admin/runs`, `/api/health?deep=1` and `/api/debug/extract` in production; unset = disabled |
+| `GENERATION_ENABLED` | Hard kill switch: `false`/`0`/`off` stops all generation |
+| `DAILY_RUNS_PER_USER` | Runs one email may start per UTC day (default 10) |
+| `HOURLY_RUNS_PER_IP` | Runs one IP may start per UTC hour (default 30) |
+| `DAILY_RUN_BUDGET` | Runs the whole app may start per UTC day, the cost ceiling (default 300) |
+| `CACHE_TTL_HOURS` | How long a clean result is served for the same video (default 168) |
+| `RUN_DEADLINE_MS` | Soft per-run deadline; optional work is dropped as it nears (default 250000) |
 
 Copy `.env.local.example` to `.env.local` to get the full list.
 
@@ -83,8 +89,12 @@ structured log line and, when Supabase is configured, a row in `generation_runs`
 carry a stable error code and a user-facing recovery message.
 
 - `GET /api/health` — public liveness/config check (also flags demo-data mode)
-- `/admin/runs` — token-protected console for run outcomes and latency
-- `supabase/migrations/` and `supabase/queries/metrics.sql` — schema and metric queries
+- `/admin/runs` — token-protected console: run outcomes, latency, limits and a pause/resume
+  kill switch (audited)
+- Guardrails before any paid work: kill switch, per-user daily quota, per-IP hourly limit, global
+  daily budget (fails closed), plus a same-video result cache and server-side share links
+- Timeouts, bounded retries and a soft per-run deadline on every upstream call
+- `supabase/migrations/` (apply both, in order) and `supabase/queries/metrics.sql`
 - GA4 funnel events — see the event table in `docs/observability.md`
 
 Details, error codes and the runbook: [docs/observability.md](docs/observability.md).
@@ -110,10 +120,13 @@ app/
   api/generate/         # Places extraction API (records a run per request)
   api/leads/            # Email lead capture
   api/health/           # Health check
-  admin/runs/           # Token-protected run console
+  api/itineraries/[id]/ # Saved lists for cross-device share links
+  admin/runs/           # Token-protected run console + kill switch
 components/             # Reusable UI components
 lib/                    # Extraction pipeline, Firebase, map utils
 lib/observability/      # Run tracker, error codes, run store, stats
+lib/guardrails/         # Limits, kill switch, Firestore-backed stores
+lib/cache/              # URL canonicalisation, result cache, share-link storage
 docs/                   # Product brief, observability guide
 supabase/               # Migrations and metric queries
 ```
