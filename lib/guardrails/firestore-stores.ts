@@ -3,10 +3,14 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getFirestoreDb } from "../firebase-admin";
 import type { CounterSpec, CounterStore, ReserveOutcome } from "./limits";
 import type { AuditEntry, FlagStore, GenerationFlag } from "./flags";
+import { validateSetting, type ExperimentConfig, type ExperimentSetting } from "../experiments/config";
+import { EXPERIMENT_KEYS, type ExperimentKey } from "../experiments/definitions";
+import type { ExperimentConfigStore } from "../experiments/store";
 
 const COUNTERS = "usage_counters";
 const CONFIG = "config";
 const RUNTIME_DOC = "runtime";
+const EXPERIMENTS_DOC = "experiments";
 const AUDIT = "admin_audit";
 
 /**
@@ -62,6 +66,68 @@ export class FirestoreCounterStore implements CounterStore {
   }
 }
 
+/**
+ * Experiment allocations in `config/experiments` (one field per experiment key). Each change
+ * also appends an `admin_audit` entry.
+ */
+export class FirestoreExperimentStore implements ExperimentConfigStore {
+  async read(): Promise<ExperimentConfig> {
+    const snap = await getFirestoreDb()
+      .collection(CONFIG)
+      .doc(EXPERIMENTS_DOC)
+      .get();
+    if (!snap.exists) return {};
+
+    const data = snap.data() ?? {};
+    const out: ExperimentConfig = {};
+    for (const key of EXPERIMENT_KEYS) {
+      const raw = data[key];
+      if (!raw || typeof raw !== "object") continue;
+      // Re-validate on read: a hand-edited or half-written setting must never enable a broken
+      // arm. Invalid settings are ignored, which means "control for everyone".
+      const checked = validateSetting(key, {
+        treatmentPercent: raw.treatmentPercent,
+        params: raw.params,
+        note: raw.note,
+      });
+      if (checked.ok) {
+        out[key] = {
+          ...checked.value,
+          updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : undefined,
+        };
+      }
+    }
+    return out;
+  }
+
+  async write(
+    key: ExperimentKey,
+    setting: ExperimentSetting,
+    previous: ExperimentSetting | undefined,
+    now: Date
+  ): Promise<void> {
+    const db = getFirestoreDb();
+    const at = now.toISOString();
+    const batch = db.batch();
+
+    // mergeFields replaces this experiment's whole map (so removed params don't linger)
+    // without touching the other experiments.
+    batch.set(
+      db.collection(CONFIG).doc(EXPERIMENTS_DOC),
+      { [key]: setting },
+      { mergeFields: [key] }
+    );
+    batch.set(db.collection(AUDIT).doc(), {
+      action: "experiment_update",
+      enabled: setting.treatmentPercent > 0,
+      detail: `${key}: ${previous?.treatmentPercent ?? 0}% → ${setting.treatmentPercent}%`,
+      at,
+      note: setting.note ?? null,
+    });
+    await batch.commit();
+  }
+}
+
 /** Flag in `config/runtime`; each change also appends a document to `admin_audit`. */
 export class FirestoreFlagStore implements FlagStore {
   async readGenerationFlag(): Promise<GenerationFlag | null> {
@@ -111,9 +177,16 @@ export class FirestoreFlagStore implements FlagStore {
 
     return snap.docs.map((doc) => {
       const d = doc.data();
+      const action: AuditEntry["action"] =
+        d.action === "experiment_update"
+          ? "experiment_update"
+          : d.enabled
+            ? "resume_generation"
+            : "pause_generation";
       return {
-        action: d.enabled ? "resume_generation" : "pause_generation",
-        enabled: Boolean(d.enabled),
+        action,
+        enabled: typeof d.enabled === "boolean" ? d.enabled : undefined,
+        detail: typeof d.detail === "string" ? d.detail : undefined,
         at: String(d.at ?? ""),
         note: typeof d.note === "string" ? d.note : undefined,
       } satisfies AuditEntry;

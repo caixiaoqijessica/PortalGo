@@ -19,6 +19,7 @@ import {
   type RunSink,
   type StageId,
 } from "./record";
+import type { Assignments } from "../experiments/assign";
 
 /** `rejected` = a guardrail refused the request before any work was done. */
 export type RunStatus = "success" | "degraded" | "failed" | "rejected";
@@ -41,6 +42,8 @@ export type RunRecord = {
   goal: string;
   platform: string;
   email_hash: string | null;
+  /** Pseudonymous id of whoever started the run: the email hash, or the visitor hash when anonymous. */
+  subject_hash: string | null;
   video_url: string | null;
   failure_stage: StageId | null;
   error_code: ErrorCode | null;
@@ -51,6 +54,13 @@ export type RunRecord = {
   used_vision: boolean;
   /** Served from the result cache: no pipeline work and no paid API calls. */
   cache_hit: boolean;
+  /** Saved list this run produced; joins feedback to the run. Null when nothing was saved. */
+  itinerary_id: string | null;
+  /** Arms of the experiments that were running, e.g. { email_gate: { variant: "treatment" } }. */
+  experiments: Record<
+    string,
+    { variant: string; params?: Record<string, string | number> }
+  >;
   places_extracted: number | null;
   places_geocoded: number | null;
   places_enriched: number | null;
@@ -63,6 +73,8 @@ export type RunInit = {
   goal: string;
   platform: string;
   emailHash?: string | null;
+  /** Falls back to emailHash. Set it to the visitor hash for anonymous runs. */
+  subjectHash?: string | null;
   videoUrl?: string | null;
   /** Soft deadline for the whole run. Defaults to RUN_DEADLINE_MS or 250 s (function limit is 300 s). */
   deadlineMs?: number;
@@ -93,6 +105,11 @@ export function hashIp(ip: string): string {
   return hmac("ip", ip);
 }
 
+/** Pseudonymise an anonymous visitor id (a random UUID kept in the browser). */
+export function hashVisitor(visitorId: string): string {
+  return hmac("visitor", visitorId);
+}
+
 function resolveDeadlineMs(explicit?: number): number {
   if (explicit && explicit > 0) return explicit;
   const fromEnv = Number(process.env.RUN_DEADLINE_MS);
@@ -109,6 +126,7 @@ export class RunTracker implements RunSink {
   private readonly apiCalls: Partial<Record<ApiMetric, number>> = {};
   private readonly issues = new Map<string, RunIssue>();
   private readonly flags = new Set<string>();
+  private experiments: Assignments = {};
   private readonly attrs: RunAttributes &
     Required<
       Pick<RunAttributes, "mode" | "platform" | "used_vision" | "cache_hit">
@@ -146,6 +164,17 @@ export class RunTracker implements RunSink {
 
   timeRemainingMs(): number {
     return this.deadlineAtMs - Date.now();
+  }
+
+  /** Record which arm of each running experiment this run is in. */
+  setExperiments(assignments: Assignments): void {
+    this.experiments = assignments;
+  }
+
+  experiment(
+    key: string
+  ): { variant: string; params: Record<string, string | number> } | undefined {
+    return this.experiments[key as keyof Assignments];
   }
 
   addStageMs(stage: StageId, ms: number): void {
@@ -210,6 +239,7 @@ export class RunTracker implements RunSink {
       goal: this.init.goal,
       platform: this.attrs.platform,
       email_hash: this.init.emailHash ?? null,
+      subject_hash: this.init.subjectHash ?? this.init.emailHash ?? null,
       video_url: this.init.videoUrl ?? null,
       failure_stage: this.failure?.stage ?? null,
       error_code: this.failure?.code ?? null,
@@ -219,6 +249,16 @@ export class RunTracker implements RunSink {
       content_richness: this.attrs.content_richness ?? null,
       used_vision: this.attrs.used_vision,
       cache_hit: this.attrs.cache_hit,
+      itinerary_id: this.attrs.itinerary_id ?? null,
+      experiments: Object.fromEntries(
+        Object.entries(this.experiments).map(([key, a]) => [
+          key,
+          {
+            variant: a.variant,
+            ...(Object.keys(a.params).length > 0 ? { params: a.params } : {}),
+          },
+        ])
+      ),
       places_extracted: this.attrs.places_extracted ?? null,
       places_geocoded: this.attrs.places_geocoded ?? null,
       places_enriched: this.attrs.places_enriched ?? null,

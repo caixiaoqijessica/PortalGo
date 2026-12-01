@@ -8,6 +8,7 @@ import { extractVideoFrames } from "./video-frames";
 import { extractOnScreenTextFromFrames } from "./zhipu-vision";
 import {
   countApiCall,
+  experimentParam,
   recordIssue,
   setRunAttributes,
   timeRemainingMs,
@@ -91,14 +92,22 @@ async function runVisionPipeline(
       return null;
     }
 
+    // The vision_sampling experiment changes how densely frames are sampled; control passes
+    // undefined and keeps the defaults (a frame every 2 s, at most 20).
+    const intervalSec = experimentParam<number>("vision_sampling", "intervalSec");
+    const maxFrames = experimentParam<number>("vision_sampling", "maxFrames");
+
     reportVision(
       onProgress,
       "Extracting video frames…",
       55,
-      "Sampling frames every 2 seconds"
+      `Sampling a frame every ${intervalSec ?? 2} seconds`
     );
 
-    const frames = await extractVideoFrames(videoPath, workDir);
+    const frames = await extractVideoFrames(videoPath, workDir, {
+      intervalSec,
+      maxFrames,
+    });
     if (frames.length === 0) {
       reportVision(
         onProgress,

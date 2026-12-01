@@ -129,15 +129,17 @@ where r.mode = 'live'
 group by r.used_vision;
 
 
--- 6) Repeat usage: users (hashed email) with 2+ completed runs in 14 days
+-- 6) Repeat usage: subjects (hashed email, or hashed visitor id before an email is known)
+--    with 2+ completed runs in 14 days. Rows from before migration 20261203000000 have no
+--    subject_hash, so fall back to email_hash.
 with per_user as (
-  select email_hash, count(*) as runs
+  select coalesce(subject_hash, email_hash) as email_hash, count(*) as runs
   from public.generation_runs
   where mode = 'live'
     and status in ('success', 'degraded')
-    and email_hash is not null
+    and coalesce(subject_hash, email_hash) is not null
     and created_at >= now() - interval '14 days'
-  group by email_hash
+  group by 1
 )
 select
   count(*)                                                       as users,

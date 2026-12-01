@@ -20,6 +20,7 @@ function toLogLine(record: RunRecord) {
     places_geocoded: record.places_geocoded,
     used_vision: record.used_vision,
     cache_hit: record.cache_hit,
+    experiments: record.experiments,
     api_calls: record.api_calls,
     issues: record.issues.map((i) => `${i.stage}:${i.code}x${i.count}`),
     app_version: record.app_version,
@@ -59,7 +60,8 @@ export async function persistRun(record: RunRecord): Promise<void> {
   }
 }
 
-export type RunRow = Omit<RunRecord, "email_hash">;
+/** Rows as the console sees them: pseudonymous subject ids are never selected. */
+export type RunRow = Omit<RunRecord, "email_hash" | "subject_hash">;
 
 export type RunQuery = {
   sinceDays: number;
@@ -84,7 +86,7 @@ export async function listRuns(
   let q = supabase
     .from("generation_runs")
     .select(
-      "id,created_at,finished_at,status,mode,goal,platform,video_url,failure_stage,error_code,error_message,total_ms,stage_ms,content_richness,used_vision,cache_hit,places_extracted,places_geocoded,places_enriched,api_calls,issues,app_version"
+      "id,created_at,finished_at,status,mode,goal,platform,video_url,failure_stage,error_code,error_message,total_ms,stage_ms,content_richness,used_vision,cache_hit,itinerary_id,experiments,places_extracted,places_geocoded,places_enriched,api_calls,issues,app_version"
     )
     .gte("created_at", since)
     .order("created_at", { ascending: false })

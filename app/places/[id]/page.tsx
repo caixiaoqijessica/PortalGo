@@ -10,6 +10,13 @@ import { MapPreview } from "@/components/MapPreview";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { getItinerary } from "@/lib/itinerary-store";
 import { trackEvent } from "@/lib/analytics";
+import { EmailCaptureModal } from "@/components/EmailCaptureModal";
+import { EMAIL_STORAGE_KEY } from "@/components/EmailGateInput";
+import { FeedbackBar } from "@/components/FeedbackBar";
+import { ReportPlaceModal } from "@/components/ReportPlaceModal";
+import { useEmailGateVariant } from "@/hooks/useEmailGateVariant";
+import { isValidEmail } from "@/lib/email-utils";
+import { sendFeedback } from "@/lib/feedback/client";
 import {
   isUnknownLocation,
   resolvePlacesPageTitle,
@@ -32,6 +39,10 @@ export default function PlacesPage() {
   const [highlightedPlaceId, setHighlightedPlaceId] = useState<string | null>(
     null
   );
+  // Email-gate experiment: in the "treatment" arm the email is asked for here, at export.
+  const { variant: gateVariant } = useEmailGateVariant();
+  const [emailGateOpen, setEmailGateOpen] = useState(false);
+  const [reportName, setReportName] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -105,6 +116,26 @@ export default function PlacesPage() {
     () => (loaded ? resolvePlacesPageTitle(loaded) : ""),
     [loaded]
   );
+
+  const openExport = () => {
+    trackEvent("export_opened", { selected_count: selectedPlaces.length });
+    setExportOpen(true);
+  };
+
+  const handleExportClick = () => {
+    let storedEmail = "";
+    try {
+      storedEmail = localStorage.getItem(EMAIL_STORAGE_KEY) ?? "";
+    } catch {
+      // Storage blocked: treat as "no email yet".
+    }
+    if (gateVariant === "treatment" && !isValidEmail(storedEmail)) {
+      trackEvent("email_gate_shown", { position: "at_export" });
+      setEmailGateOpen(true);
+      return;
+    }
+    openExport();
+  };
 
   if (loading) {
     return (
@@ -190,8 +221,13 @@ export default function PlacesPage() {
                   checked={checkedIds.has(place.id)}
                   onCheckedChange={(checked) => togglePlace(place.id, checked)}
                   onSelect={() => setHighlightedPlaceId(place.id)}
+                  onReport={
+                    loaded.isDemo ? undefined : () => setReportName(place.name)
+                  }
                 />
               ))}
+              {/* No feedback on sample data: it would pollute the quality signals. */}
+              {!loaded.isDemo && <FeedbackBar itineraryId={loaded.id} />}
             </div>
 
             <div className="lg:sticky lg:top-8 h-fit space-y-4 min-w-0">
@@ -220,12 +256,7 @@ export default function PlacesPage() {
           </p>
           <button
             type="button"
-            onClick={() => {
-              trackEvent("export_opened", {
-                selected_count: selectedPlaces.length,
-              });
-              setExportOpen(true);
-            }}
+            onClick={handleExportClick}
             disabled={selectedPlaces.length === 0}
             className="btn-primary rounded-full px-8 py-3 w-full sm:w-auto disabled:opacity-50 disabled:cursor-not-allowed"
           >
@@ -241,6 +272,40 @@ export default function PlacesPage() {
         destination={loaded.destination}
         listName={pageTitle}
         onSuccess={(msg) => toast.show(msg)}
+        onExported={(method) => {
+          // How many of the extracted places the user kept: our extraction-quality proxy.
+          if (loaded.isDemo) return;
+          void sendFeedback({
+            type: "export_outcome",
+            itineraryId: loaded.id,
+            keptCount: selectedPlaces.length,
+            totalCount: places.length,
+            method,
+          });
+        }}
+      />
+
+      <EmailCaptureModal
+        open={emailGateOpen}
+        onClose={() => {
+          trackEvent("email_gate_dismissed", { position: "at_export" });
+          setEmailGateOpen(false);
+        }}
+        onSubmitted={() => {
+          trackEvent("email_submitted", { position: "at_export" });
+          setEmailGateOpen(false);
+          openExport();
+        }}
+      />
+
+      <ReportPlaceModal
+        placeName={reportName}
+        itineraryId={loaded.id}
+        onClose={() => setReportName(null)}
+        onSent={() => {
+          setReportName(null);
+          toast.show("Thanks — we'll use this to improve extraction.");
+        }}
       />
 
       <Toast

@@ -37,7 +37,8 @@ end in an export action.
 | Activation | Link submitted → generation succeeded | Does the core pipeline work? | `generation_runs`, GA4 |
 | Value | Succeeded → export completed | Did the user get value? | GA4 |
 | Retention | Users with ≥2 runs in 14 days | Is it a habit or a one-off? | `generation_runs` (hashed email) |
-| Quality | Places kept / places extracted; % places geocoded | Is extraction accurate? | `generation_runs`, GA4 |
+| Quality | Places kept at export ÷ places extracted; thumbs-up rate; "wrong place" reports per 100 lists; % places geocoded | Is extraction accurate? | `feedback_events` (joined to `generation_runs`), GA4 |
+| Learning loop | Share of feedback triaged within 7 days; share linked to a backlog item; time from first report to shipped | Do we act on what users tell us? | `feedback_events`, `backlog_items` |
 | Reliability (guardrail) | Success rate; p95 total latency; degraded-run rate | Failures kill trust | `generation_runs` |
 | Cost (guardrail) | API calls and estimated cost per successful run | Can this be free? | `generation_runs.api_calls` × `api_cost_rates` |
 
@@ -55,7 +56,9 @@ end in an export action.
 1. **H1 — reliability first.** Most drop-off after "link submitted" is pipeline failure, not
    lack of interest. _Test:_ failure rate by stage and platform from the run log.
 2. **H2 — email gate friction.** Asking for an email before showing any value lowers
-   activation. _Test:_ A/B gate-before vs gate-after-result (Phase 3).
+   activation. _Test:_ A/B gate-before vs gate-after-result. **Built, off until turned on**
+   (`email_gate` in `/admin/experiments`); decide on leads and exports per 100 visitors together,
+   see `docs/experiments.md`.
 3. **H3 — cost.** Vision fallback is the main cost and latency driver but is needed for only
    a minority of videos. _Test:_ cost and latency split by `used_vision`.
 

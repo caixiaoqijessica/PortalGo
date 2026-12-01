@@ -62,7 +62,11 @@ function emailDocId(email: string): string {
 
 export async function saveLeadEmail(
   email: string,
-  options?: { incrementGeneration?: boolean }
+  options?: {
+    incrementGeneration?: boolean;
+    /** Where the email was captured (e.g. gate_before / gate_after). Stored on first capture only. */
+    source?: string;
+  }
 ): Promise<void> {
   const db = getFirestoreDb();
   const docId = emailDocId(email);
@@ -87,5 +91,6 @@ export async function saveLeadEmail(
     createdAt: now,
     updatedAt: now,
     generationCount: options?.incrementGeneration ? 1 : 0,
+    source: options?.source ?? "unknown",
   });
 }

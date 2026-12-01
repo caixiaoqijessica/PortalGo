@@ -13,15 +13,22 @@ export const CLIENT_ERROR_CODES = {
 
 export async function streamGenerate(
   videoUrl: string,
-  email: string,
-  onProgress: (event: GenerationProgressEvent) => void
+  /** Null for visitors in the "email after result" experiment arm who haven't given one yet. */
+  email: string | null,
+  onProgress: (event: GenerationProgressEvent) => void,
+  visitorId?: string
 ): Promise<StreamGenerateResult> {
   let response: Response;
   try {
     response = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ videoUrl, email }),
+      body: JSON.stringify({
+        videoUrl,
+        ...(email ? { email } : {}),
+        // Lets the server assign (and verify) the browser-side experiment arm.
+        ...(visitorId ? { visitorId } : {}),
+      }),
     });
   } catch {
     return {

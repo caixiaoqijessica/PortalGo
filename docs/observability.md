@@ -22,10 +22,12 @@ console       queries)           (browser events)
 
 ## Setup
 
-1. **Run both migrations** in the Supabase SQL editor, in order:
+1. **Run all three migrations** in the Supabase SQL editor, in order:
    `supabase/migrations/20261201000000_generation_runs.sql`, then
-   `20261202000000_run_guardrails.sql` (adds the `rejected` status and `cache_hit`). Row-level
-   security is on with no policies, so only the server's service-role key can read or write.
+   `20261202000000_run_guardrails.sql` (adds the `rejected` status and `cache_hit`), then
+   `20261203000000_experiments_feedback.sql` (experiment arms, saved-list id and subject id on runs,
+   plus the `feedback_events` and `backlog_items` tables). Row-level security is on with no
+   policies, so only the server's service-role key can read or write.
 2. **Set env vars** (see `.env.local.example`):
    - `SUPABASE_SERVICE_ROLE_KEY` — server only, never `NEXT_PUBLIC_`.
    - `RUN_LOG_HASH_SALT` — any long random string; pseudonymises emails and IPs.
@@ -38,8 +40,8 @@ console       queries)           (browser events)
 4. **Price your API calls.** `api_cost_rates` defaults to `0`. Fill in each provider's *current*
    price per call before quoting cost figures.
 5. **Register GA4 custom dimensions** (GA4 → Admin → Custom definitions → event-scoped):
-   `platform`, `error_code`, `method`, `action`, `is_demo`. Without this the parameters are
-   collected but not reportable.
+   `platform`, `error_code`, `method`, `action`, `is_demo`, `exp_email_gate`, `position`,
+   `feedback_type`, `rating`. Without this the parameters are collected but not reportable.
 
 Without Supabase the app still works: each run writes one JSON log line (visible in the
 Vercel/host log) and nothing else.
@@ -54,6 +56,7 @@ Checked in this order, before any paid work starts. Cache hits and demo links by
 | 2 | Result cache: same video again is free | — | 200 | 7 days |
 | 3a | Per-IP rate limit | `RATE_LIMITED` | 429 | 30 / hour |
 | 3b | Per-user daily quota (by email) | `DAILY_QUOTA_EXCEEDED` | 429 | 10 / day |
+| 3b′ | Anonymous visitor quota (email-after-result experiment only; ids are easy to rotate) | `DAILY_QUOTA_EXCEEDED` | 429 | 3 / day |
 | 3c | Global daily budget (cost ceiling) | `CAPACITY_REACHED` | 503 | 300 / day |
 
 The defaults are **starting points, not numbers from usage data**. Tune them from query 8 in
@@ -148,6 +151,9 @@ real links, and sample output is always labelled "Demo data" in the UI.
 | `email_hash` | HMAC-SHA256 of the email, for repeat-use counting; never shown in the console |
 | `video_url` | The public link submitted (for reproducing failures) |
 | `app_version` | Commit SHA on Vercel, to compare outcomes across releases |
+| `experiments` | Arms of the experiments that were *running*, e.g. `{"extraction_model": {"variant": "treatment", "params": {"model": "…"}}}`; empty when none |
+| `itinerary_id` | The saved list this run produced; joins feedback (thumbs, reports, export outcome) to the run |
+| `subject_hash` | HMAC of whoever started the run: the email hash, or the visitor hash before an email is known |
 
 ## Error taxonomy
 
@@ -229,6 +235,13 @@ ever included.**
 | `export_completed` | KML / copy / tabs succeeded | `method`, `place_count` |
 | `export_failed` | Export threw | `method` |
 | `start_over_clicked` | "Start Over" clicked | — |
+| `experiment_exposure` | Visitor first sees their email-gate arm (once per session, only while running) | `experiment`, `variant` |
+| `email_gate_shown` / `email_gate_dismissed` | Email asked for at export (treatment arm) / closed without submitting | `position` |
+| `feedback_submitted` | A rating, report or suggestion was sent (never the text) | `feedback_type`, `rating` |
+
+`email_submitted` also carries `position` (`before_result` | `at_export`). While the email-gate
+experiment is running, every event additionally carries `exp_email_gate` = `control` | `treatment`.
+See `docs/experiments.md` for how to analyse them.
 
 Funnel (GA4 Explore → Funnel exploration): `link_submitted` → `generation_succeeded` →
 `places_viewed` → `export_completed`. Page views are collected automatically. There is no share
@@ -261,7 +274,10 @@ run-log table (4 s timeout each) and returns per-check latency. Use it for synth
 
 ## Admin console
 
-`/admin/runs` (not linked anywhere, `noindex`): the **Controls** panel above, summary cards
+The admin area has four pages (all `noindex`, all behind the same sign-in): `/admin/runs` (this
+section), `/admin/experiments`, `/admin/feedback` and `/admin/backlog` (see `docs/experiments.md`).
+
+`/admin/runs` (not linked anywhere): the **Controls** panel above, summary cards
 (attempted runs, completion, clean success, p50/p95, cache hits, refusals), top failures, refusals,
 fallbacks used, stage latency, and a filterable table (window, status, failed stage, platform, live
 vs demo).

@@ -12,10 +12,14 @@ import {
   resultCacheKey,
   saveItineraryServerSide,
 } from "@/lib/cache/result-store";
+import { assignAll, type Assignments } from "@/lib/experiments/assign";
+import { experimentsDisabledByEnv } from "@/lib/experiments/config";
+import { getExperimentConfig } from "@/lib/experiments/store";
 import { getGuardrailConfig } from "@/lib/guardrails/config";
 import { getGenerationState } from "@/lib/guardrails/flags";
 import {
   FirestoreCounterStore,
+  FirestoreExperimentStore,
   FirestoreFlagStore,
 } from "@/lib/guardrails/firestore-stores";
 import { reserveRun, type Reservation } from "@/lib/guardrails/limits";
@@ -30,8 +34,10 @@ import {
   RunTracker,
   hashEmail,
   hashIp,
+  hashVisitor,
   runWithTracker,
 } from "@/lib/observability/run-tracker";
+import { isVisitorId } from "@/lib/visitor";
 
 export const maxDuration = 300;
 
@@ -66,8 +72,9 @@ function clientIp(request: Request): string | null {
   return forwarded || request.headers.get("x-real-ip")?.trim() || null;
 }
 
-/** Count a generation against the user — only called when they actually got a result. */
-async function countGeneration(tracker: RunTracker, email: string) {
+/** Count a generation against the user — only for people we know by email, and only on a result. */
+async function countGeneration(tracker: RunTracker, email: string | null) {
+  if (!email) return;
   try {
     await saveLeadEmail(email, { incrementGeneration: true });
   } catch (err) {
@@ -83,18 +90,22 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const videoUrl = body?.videoUrl as string | undefined;
   const rawEmail = body?.email as string | undefined;
+  const rawVisitorId = body?.visitorId as string | undefined;
 
   if (!videoUrl || typeof videoUrl !== "string") {
     return jsonError("videoUrl is required", 400);
   }
-  if (!rawEmail || typeof rawEmail !== "string") {
-    return jsonError("email is required", 400);
-  }
 
-  const email = normalizeEmail(rawEmail);
-  if (!isValidEmail(email)) {
-    return jsonError("Please enter a valid email address", 400);
+  // An email, when given, must be valid. Whether it may be OMITTED is decided below.
+  const hasEmail = typeof rawEmail === "string" && rawEmail.trim() !== "";
+  let email: string | null = null;
+  if (hasEmail) {
+    email = normalizeEmail(rawEmail as string);
+    if (!isValidEmail(email)) {
+      return jsonError("Please enter a valid email address", 400);
+    }
   }
+  const visitorId = isVisitorId(rawVisitorId) ? rawVisitorId : null;
 
   if (!isFirebaseConfigured()) {
     return jsonError(
@@ -103,6 +114,31 @@ export async function POST(request: Request) {
     );
   }
 
+  // Experiments. Assignment is computed here, never trusted from the client.
+  const experimentsOff = experimentsDisabledByEnv();
+  const experimentConfig = experimentsOff
+    ? {}
+    : await getExperimentConfig(new FirestoreExperimentStore());
+
+  // The email-gate arm belongs to the visitor (browser), so it is available even when an email
+  // is also given.
+  const gateAssignment = visitorId
+    ? assignAll(experimentConfig, hashVisitor(visitorId), {
+        only: ["email_gate"],
+        disabled: experimentsOff,
+      }).email_gate
+    : undefined;
+
+  // No email is only allowed for a visitor the SERVER has put in the "email after result" arm.
+  // Anyone else must give an email first, so the gate can't be bypassed by omitting the field.
+  if (!email && (!visitorId || gateAssignment?.variant !== "treatment")) {
+    return jsonError("email is required", 400);
+  }
+
+  const subject = email
+    ? { hash: hashEmail(email), kind: "email" as const }
+    : { hash: hashVisitor(visitorId as string), kind: "visitor" as const };
+
   const normalizedUrl = normalizeVideoUrl(videoUrl);
   const ip = clientIp(request);
 
@@ -110,9 +146,21 @@ export async function POST(request: Request) {
   const tracker = new RunTracker({
     goal: GOAL,
     platform: detectPlatform(normalizedUrl),
-    emailHash: hashEmail(email),
+    emailHash: email ? subject.hash : null,
+    subjectHash: subject.hash,
     videoUrl: normalizedUrl,
   });
+
+  // Server-side experiments are bucketed by whoever started the run (email, or visitor id when
+  // anonymous); the email-gate arm by the visitor. Only RUNNING experiments are recorded.
+  const assignments: Assignments = {
+    ...assignAll(experimentConfig, subject.hash, {
+      only: ["extraction_model", "vision_sampling"],
+      disabled: experimentsOff,
+    }),
+    ...(gateAssignment ? { email_gate: gateAssignment } : {}),
+  };
+  tracker.setExperiments(assignments);
 
   /** Refuse before doing any work: record the run, answer with a proper HTTP status. */
   const refuse = (
@@ -168,6 +216,7 @@ export async function POST(request: Request) {
     const hit = cached;
     tracker.setAttributes({
       cache_hit: true,
+      itinerary_id: hit.id,
       places_extracted: hit.places.length,
       places_geocoded: hit.places.filter((p) => p.lat != null).length,
     });
@@ -208,7 +257,8 @@ export async function POST(request: Request) {
   if (!isDemoUrl) {
     try {
       const result = await reserveRun(new FirestoreCounterStore(), cfg, {
-        emailHash: hashEmail(email),
+        subjectHash: subject.hash,
+        subjectKind: subject.kind,
         ipHash: ip ? hashIp(ip) : null,
       });
       if (!result.ok) {
@@ -260,6 +310,7 @@ export async function POST(request: Request) {
                 cacheKey: cacheable ? cacheKey : undefined,
                 cacheTtlHours: cfg.cacheTtlHours,
               });
+              tracker.setAttributes({ itinerary_id: itinerary.id });
             } catch (err) {
               recordIssue("finalize", "PERSIST_FAILED", err);
             }

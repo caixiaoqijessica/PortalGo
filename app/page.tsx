@@ -17,6 +17,9 @@ import {
   normalizeVideoUrl,
 } from "@/lib/url-utils";
 import { trackEvent } from "@/lib/analytics";
+import { submitLead } from "@/lib/leads-client";
+import { getVisitorId } from "@/lib/visitor";
+import { useEmailGateVariant } from "@/hooks/useEmailGateVariant";
 import type { GenerationProgressEvent } from "@/lib/generation-progress";
 import type { CityKey } from "@/lib/types";
 
@@ -27,25 +30,11 @@ const INVALID_URL_MESSAGE =
 
 const INVALID_EMAIL_MESSAGE = "Please enter a valid email address.";
 
-async function saveLead(email: string): Promise<{ ok: true } | { ok: false; message: string }> {
-  const response = await fetch("/api/leads", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
-  });
-
-  if (response.ok) return { ok: true };
-
-  try {
-    const data = (await response.json()) as { error?: string };
-    return { ok: false, message: data.error ?? "Could not save email" };
-  } catch {
-    return { ok: false, message: "Could not save email" };
-  }
-}
-
 export default function HomePage() {
   const router = useRouter();
+  // Email-gate experiment: control asks for the email first; treatment asks at export.
+  const { variant: gateVariant, ready: gateReady } = useEmailGateVariant();
+  const gateAfter = gateVariant === "treatment";
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
   const [url, setUrl] = useState("");
@@ -84,10 +73,12 @@ export default function HomePage() {
 
       const result = await streamGenerate(
         pendingUrl!,
-        normalizedEmail,
+        // Visitors in the email-after-result arm may not have given one yet.
+        isValidEmail(normalizedEmail) ? normalizedEmail : null,
         (event) => {
           if (!cancelled) setProgress(event);
-        }
+        },
+        getVisitorId()
       );
 
       if (cancelled) return;
@@ -134,7 +125,9 @@ export default function HomePage() {
     setEmailError(null);
 
     const normalizedEmail = normalizeEmail(email);
-    if (!isValidEmail(normalizedEmail)) {
+    const haveEmail = isValidEmail(normalizedEmail);
+    // In the email-after-result arm nobody is asked for an email here; it is asked at export.
+    if (!haveEmail && !gateAfter) {
       setEmailError(INVALID_EMAIL_MESSAGE);
       return false;
     }
@@ -150,14 +143,19 @@ export default function HomePage() {
       is_demo: Object.values(DEMO_VIDEO_URLS).includes(normalizedUrl),
     });
 
-    const leadResult = await saveLead(normalizedEmail);
-    if (!leadResult.ok) {
-      setEmailError(leadResult.message);
-      return false;
-    }
+    if (haveEmail) {
+      const leadResult = await submitLead(
+        normalizedEmail,
+        gateAfter ? "gate_after" : "gate_before"
+      );
+      if (!leadResult.ok) {
+        setEmailError(leadResult.message);
+        return false;
+      }
 
-    trackEvent("email_submitted");
-    localStorage.setItem(EMAIL_STORAGE_KEY, normalizedEmail);
+      trackEvent("email_submitted", { position: "before_result" });
+      localStorage.setItem(EMAIL_STORAGE_KEY, normalizedEmail);
+    }
     await startGeneration(normalizedUrl);
     return true;
   };
@@ -197,6 +195,8 @@ export default function HomePage() {
         onGenerate={handleGenerate}
         onTryDemo={handleTryDemo}
         isGenerating={loading}
+        showEmail={!gateAfter}
+        emailPending={!gateReady}
       />
 
       <HowItWorks />

@@ -174,7 +174,7 @@ function Controls({ data, notice }: { data: ControlsData; notice?: string }) {
           <ul className="space-y-0.5 text-xs text-violet-900">
             {data.audit.map((a) => (
               <li key={`${a.at}-${a.action}`} className="font-mono">
-                {a.at.replace("T", " ").slice(0, 19)}Z · {a.action.replace("_", " ")}
+                {a.at.replace("T", " ").slice(0, 19)}Z · {a.detail ?? a.action.replaceAll("_", " ")}
                 {a.note ? ` — ${a.note}` : ""}
               </li>
             ))}

@@ -204,7 +204,10 @@ export function describeCode(code: ErrorCode): CodeDefinition {
 }
 
 export function isErrorCode(value: unknown): value is ErrorCode {
-  return typeof value === "string" && value in ERROR_CODES;
+  return (
+    typeof value === "string" &&
+    Object.prototype.hasOwnProperty.call(ERROR_CODES, value)
+  );
 }
 
 /** An error that carries a taxonomy code and the pipeline stage it happened in. */

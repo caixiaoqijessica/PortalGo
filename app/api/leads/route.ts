@@ -32,7 +32,12 @@ export async function POST(request: Request) {
       );
     }
 
-    await saveLeadEmail(email);
+    // Where the email was captured, for the email-gate experiment. Unknown values are ignored.
+    const source = ["gate_before", "gate_after"].includes(body?.source)
+      ? (body.source as string)
+      : undefined;
+
+    await saveLeadEmail(email, { source });
 
     return NextResponse.json({ ok: true });
   } catch (err) {

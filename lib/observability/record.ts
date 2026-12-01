@@ -27,6 +27,8 @@ export type RunAttributes = Partial<{
   content_richness: string;
   used_vision: boolean;
   cache_hit: boolean;
+  /** Id of the saved list this run produced (joins feedback to the run). */
+  itinerary_id: string;
   places_extracted: number;
   places_geocoded: number;
   places_enriched: number;
@@ -42,6 +44,10 @@ export interface RunSink {
   setFlag(name: string): void;
   /** Milliseconds left before the run's soft deadline (can be negative). */
   timeRemainingMs(): number;
+  /** This run's arm of a running experiment, if any. */
+  experiment(
+    key: string
+  ): { variant: string; params: Record<string, string | number> } | undefined;
 }
 
 export const RUN_STORAGE_KEY = Symbol.for("portalgo.run-storage");
@@ -100,6 +106,20 @@ export function runFlag(name: string): boolean {
 
 export function setRunFlag(name: string): void {
   currentRun()?.setFlag(name);
+}
+
+/**
+ * A treatment parameter of a running experiment for the current run, or undefined when the run
+ * is in control, the experiment isn't running, or there is no run. Callers fall back to their
+ * normal default, so control is always today's behaviour.
+ */
+export function experimentParam<T extends string | number>(
+  key: string,
+  name: string
+): T | undefined {
+  const assignment = currentRun()?.experiment(key);
+  if (!assignment || assignment.variant !== "treatment") return undefined;
+  return assignment.params[name] as T | undefined;
 }
 
 /** Time left before the soft deadline. Infinity outside a run (browser, scripts). */

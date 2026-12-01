@@ -79,6 +79,9 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `DAILY_RUN_BUDGET` | Runs the whole app may start per UTC day, the cost ceiling (default 300) |
 | `CACHE_TTL_HOURS` | How long a clean result is served for the same video (default 168) |
 | `RUN_DEADLINE_MS` | Soft per-run deadline; optional work is dropped as it nears (default 250000) |
+| `EXPERIMENTS_DISABLED` | `true` forces every user into control, ignoring all experiment settings |
+| `DAILY_RUNS_PER_ANON` | Runs one anonymous visitor may start per day, used only by the email-gate experiment (default 3) |
+| `HOURLY_FEEDBACK_PER_IP` | Feedback submissions one IP may send per hour (default 30) |
 
 Copy `.env.local.example` to `.env.local` to get the full list.
 
@@ -94,7 +97,15 @@ carry a stable error code and a user-facing recovery message.
 - Guardrails before any paid work: kill switch, per-user daily quota, per-IP hourly limit, global
   daily budget (fails closed), plus a same-video result cache and server-side share links
 - Timeouts, bounded retries and a soft per-run deadline on every upstream call
-- `supabase/migrations/` (apply both, in order) and `supabase/queries/metrics.sql`
+- Experiments (off by default): canary/A-B for the extraction model, vision frame sampling and
+  "ask for the email after the result", with sticky assignment, audited allocation changes, a
+  stop button, and significance, sample-size and sample-ratio checks in `/admin/experiments`
+- Feedback loop: 👍/👎 with reasons, "wrong place" reports, suggestions and places-kept-at-export,
+  triaged in `/admin/feedback` and prioritised with RICE in `/admin/backlog`
+- `supabase/migrations/` (apply all three, in order), `supabase/queries/metrics.sql` and
+  `supabase/queries/experiments.sql`
+
+Experiment rollout playbook, statistics notes and the feedback process: [docs/experiments.md](docs/experiments.md).
 - GA4 funnel events — see the event table in `docs/observability.md`
 
 Details, error codes and the runbook: [docs/observability.md](docs/observability.md).
@@ -121,12 +132,16 @@ app/
   api/leads/            # Email lead capture
   api/health/           # Health check
   api/itineraries/[id]/ # Saved lists for cross-device share links
-  admin/runs/           # Token-protected run console + kill switch
+  api/experiments/      # Browser-side experiment arm for a visitor
+  api/feedback/         # Ratings, reports, suggestions, export outcomes
+  admin/                # Token-protected console: runs + kill switch, experiments, feedback, backlog
 components/             # Reusable UI components
 lib/                    # Extraction pipeline, Firebase, map utils
 lib/observability/      # Run tracker, error codes, run store, stats
 lib/guardrails/         # Limits, kill switch, Firestore-backed stores
 lib/cache/              # URL canonicalisation, result cache, share-link storage
+lib/experiments/        # Definitions, sticky assignment, allocation store, result analysis
+lib/feedback/           # Feedback validation, storage, RICE scoring, triage summaries
 docs/                   # Product brief, observability guide
 supabase/               # Migrations and metric queries
 ```

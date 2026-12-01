@@ -1,5 +1,9 @@
 import { PipelineError } from "./observability/error-codes";
-import { countApiCall, type StageId } from "./observability/record";
+import {
+  countApiCall,
+  experimentParam,
+  type StageId,
+} from "./observability/record";
 import { fetchWithTimeout } from "./http";
 
 /** Per-attempt LLM timeout; one retry covers 429s and transient 5xx. */
@@ -40,7 +44,14 @@ export async function zhipuChatCompletion(
     );
   }
 
-  const model = process.env.ZHIPU_MODEL?.trim() || "glm-4-flash";
+  // The extraction_model experiment swaps the model for extraction calls only; control (and
+  // every other call) keeps ZHIPU_MODEL / glm-4-flash.
+  const experimentModel =
+    stage === "extract"
+      ? experimentParam<string>("extraction_model", "model")
+      : undefined;
+  const model =
+    experimentModel || process.env.ZHIPU_MODEL?.trim() || "glm-4-flash";
 
   const body: Record<string, unknown> = {
     model,

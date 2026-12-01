@@ -7,6 +7,10 @@
 export type GuardrailConfig = {
   /** Runs one email may start per UTC day. */
   dailyRunsPerUser: number;
+  /** Runs one anonymous visitor (no email yet) may start per UTC day. Smaller: ids are easy to rotate. */
+  dailyRunsPerAnonymous: number;
+  /** Feedback submissions one IP may send per UTC hour. */
+  hourlyFeedbackPerIp: number;
   /** Runs one IP may start per UTC hour. */
   hourlyRunsPerIp: number;
   /** Runs the whole app may start per UTC day (a cost ceiling). */
@@ -19,6 +23,8 @@ export type GuardrailConfig = {
 
 export const DEFAULT_GUARDRAILS: GuardrailConfig = {
   dailyRunsPerUser: 10,
+  dailyRunsPerAnonymous: 3,
+  hourlyFeedbackPerIp: 30,
   hourlyRunsPerIp: 30,
   dailyRunBudget: 300,
   cacheTtlHours: 168,
@@ -40,6 +46,14 @@ export function getGuardrailConfig(
     dailyRunsPerUser: positiveInt(
       env.DAILY_RUNS_PER_USER,
       DEFAULT_GUARDRAILS.dailyRunsPerUser
+    ),
+    dailyRunsPerAnonymous: positiveInt(
+      env.DAILY_RUNS_PER_ANON,
+      DEFAULT_GUARDRAILS.dailyRunsPerAnonymous
+    ),
+    hourlyFeedbackPerIp: positiveInt(
+      env.HOURLY_FEEDBACK_PER_IP,
+      DEFAULT_GUARDRAILS.hourlyFeedbackPerIp
     ),
     hourlyRunsPerIp: positiveInt(
       env.HOURLY_RUNS_PER_IP,

@@ -48,6 +48,8 @@ type GoogleMapsExportModalProps = {
   destination: string;
   listName: string;
   onSuccess?: (message: string) => void;
+  /** Called once per successful export, so the page can record how many places were kept. */
+  onExported?: (method: ExportMethod) => void;
 };
 
 export function GoogleMapsExportModal({
@@ -57,10 +59,16 @@ export function GoogleMapsExportModal({
   destination,
   listName,
   onSuccess,
+  onExported,
 }: GoogleMapsExportModalProps) {
   const [method, setMethod] = useState<ExportMethod>("kml");
   const [kmlInstructions, setKmlInstructions] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+
+  const recordExport = () => {
+    trackEvent("export_completed", { method, place_count: places.length });
+    onExported?.(method);
+  };
 
   const handleExport = async () => {
     if (places.length === 0) return;
@@ -76,29 +84,20 @@ export function GoogleMapsExportModal({
             destination
           );
           setKmlInstructions(instructions);
-          trackEvent("export_completed", {
-            method,
-            place_count: places.length,
-          });
+          recordExport();
           onSuccess?.("KML downloaded — follow the steps below to import.");
           break;
         }
         case "copy":
           await exportCopyPlaceLinks(places, destination);
-          trackEvent("export_completed", {
-            method,
-            place_count: places.length,
-          });
+          recordExport();
           onSuccess?.("Place links copied to clipboard.");
           onClose();
           break;
         case "tabs": {
           const opened = exportOpenPlaceTabs(places, destination);
           if (opened) {
-            trackEvent("export_completed", {
-              method,
-              place_count: places.length,
-            });
+            recordExport();
             onSuccess?.(
               `Opening ${places.length} tab(s) — allow popups if some didn't open.`
             );

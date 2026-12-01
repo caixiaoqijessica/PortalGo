@@ -15,6 +15,10 @@ type HeroProps = {
   onGenerate: () => void;
   onTryDemo: () => void;
   isGenerating: boolean;
+  /** False in the "email after result" experiment arm: no email field before generating. */
+  showEmail?: boolean;
+  /** True until the experiment arm is known: the field keeps its space but stays hidden. */
+  emailPending?: boolean;
 };
 
 export function Hero({
@@ -27,8 +31,11 @@ export function Hero({
   onGenerate,
   onTryDemo,
   isGenerating,
+  showEmail = true,
+  emailPending = false,
 }: HeroProps) {
-  const canGenerate = email.trim().length > 0 && !isGenerating;
+  const canGenerate =
+    (!showEmail || email.trim().length > 0) && !isGenerating;
 
   return (
     <section className="relative px-4 pt-12 pb-16 md:pt-20 md:pb-24 max-w-4xl mx-auto text-center">
@@ -73,11 +80,15 @@ export function Hero({
         transition={{ duration: 0.6, delay: 0.2 }}
         className="max-w-2xl mx-auto space-y-4"
       >
-        <EmailGateInput
-          value={email}
-          onChange={onEmailChange}
-          error={emailError}
-        />
+        {showEmail && (
+          <div className={emailPending ? "invisible" : undefined}>
+            <EmailGateInput
+              value={email}
+              onChange={onEmailChange}
+              error={emailError}
+            />
+          </div>
+        )}
         <URLInput value={url} onChange={onUrlChange} error={urlError} />
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <button

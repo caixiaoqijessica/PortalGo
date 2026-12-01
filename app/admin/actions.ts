@@ -11,7 +11,19 @@ import {
 } from "@/lib/admin-auth";
 import { isFirebaseConfigured } from "@/lib/firebase-admin";
 import { setGenerationEnabled } from "@/lib/guardrails/flags";
-import { FirestoreFlagStore } from "@/lib/guardrails/firestore-stores";
+import {
+  FirestoreExperimentStore,
+  FirestoreFlagStore,
+} from "@/lib/guardrails/firestore-stores";
+import { EXPERIMENTS, isExperimentKey } from "@/lib/experiments/definitions";
+import { updateExperiment } from "@/lib/experiments/store";
+import { parseBacklogInput } from "@/lib/feedback/rice";
+import {
+  TRIAGE_STATUSES,
+  saveBacklogItem,
+  updateTriage,
+  type TriageStatus,
+} from "@/lib/feedback/store";
 
 export async function loginAction(formData: FormData): Promise<void> {
   const submitted = String(formData.get("token") ?? "");
@@ -56,6 +68,90 @@ export async function setGenerationAction(formData: FormData): Promise<void> {
   }
   // redirect() works by throwing, so it must stay outside the try block.
   redirect(failed ? "/admin/runs?controls=error" : "/admin/runs");
+}
+
+/**
+ * Change an experiment's treatment share and parameters. Audited. Raising the share above 50 %
+ * needs an explicit confirmation, because it sends most users to an arm that isn't proven yet.
+ */
+export async function updateExperimentAction(formData: FormData): Promise<void> {
+  if (!(await hasAdminSession())) redirect("/admin/runs");
+
+  const key = String(formData.get("key") ?? "");
+  if (!isExperimentKey(key)) redirect("/admin/experiments?notice=unknown");
+
+  const percent = String(formData.get("treatmentPercent") ?? "");
+  const params: Record<string, string> = {};
+  for (const spec of EXPERIMENTS[key].params) {
+    params[spec.name] = String(formData.get(`param_${spec.name}`) ?? "");
+  }
+
+  if (Number(percent) > 50 && formData.get("confirm") !== "on") {
+    redirect("/admin/experiments?notice=confirm");
+  }
+  if (!isFirebaseConfigured()) redirect("/admin/experiments?notice=nofirebase");
+
+  let outcome: { ok: true } | { ok: false; error: string };
+  try {
+    outcome = await updateExperiment(new FirestoreExperimentStore(), key, {
+      treatmentPercent: percent,
+      params,
+      note: formData.get("note"),
+    });
+  } catch {
+    outcome = { ok: false, error: "The change could not be saved. Nothing was changed." };
+  }
+
+  // redirect() works by throwing, so it must stay outside the try block.
+  if (!outcome.ok) {
+    redirect(
+      `/admin/experiments?notice=invalid&msg=${encodeURIComponent(outcome.error.slice(0, 200))}`
+    );
+  }
+  redirect("/admin/experiments?notice=saved");
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Set a feedback item's triage status, theme and linked backlog item. */
+export async function triageFeedbackAction(formData: FormData): Promise<void> {
+  if (!(await hasAdminSession())) redirect("/admin/runs");
+
+  // Only ever send the user back into the feedback page.
+  const back = String(formData.get("returnTo") ?? "");
+  const returnTo = back.startsWith("/admin/feedback") ? back : "/admin/feedback";
+
+  const id = String(formData.get("id") ?? "");
+  const status = TRIAGE_STATUSES.find((s) => s === formData.get("status")) as
+    | TriageStatus
+    | undefined;
+  if (!UUID_RE.test(id) || !status) redirect(returnTo);
+
+  const theme =
+    String(formData.get("theme") ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .slice(0, 40) || null;
+  const backlogRaw = String(formData.get("backlogId") ?? "");
+  const backlogId = UUID_RE.test(backlogRaw) ? backlogRaw : null;
+
+  const result = await updateTriage(id, { status, theme, backlogId });
+  redirect(result.error ? `${returnTo}${returnTo.includes("?") ? "&" : "?"}notice=error` : returnTo);
+}
+
+/** Create or update a backlog item; RICE is computed by the database from the inputs. */
+export async function saveBacklogItemAction(formData: FormData): Promise<void> {
+  if (!(await hasAdminSession())) redirect("/admin/runs");
+
+  const parsed = parseBacklogInput(Object.fromEntries(formData.entries()));
+  if (!parsed.ok) {
+    redirect(`/admin/backlog?notice=invalid&msg=${encodeURIComponent(parsed.error)}`);
+  }
+
+  const result = await saveBacklogItem(parsed.value);
+  redirect(result.error ? "/admin/backlog?notice=error" : "/admin/backlog?notice=saved");
 }
 
 export async function logoutAction(): Promise<void> {

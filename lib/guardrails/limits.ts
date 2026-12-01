@@ -39,8 +39,13 @@ export type ReserveResult =
   | { ok: false; code: RejectionCode; retryAfterSec: number };
 
 export type Requester = {
-  /** Pseudonymous id of the email (never the address itself). */
-  emailHash: string;
+  /** Pseudonymous id of whoever is asking: the email hash, or the visitor hash when anonymous. */
+  subjectHash: string;
+  /**
+   * `visitor` = anonymous (email-after-result experiment): a browser-local id that is easy to
+   * rotate, so it gets a smaller daily quota and relies on the IP limit and global budget.
+   */
+  subjectKind: "email" | "visitor";
   /** Pseudonymous id of the client IP, or null when it can't be determined (e.g. local dev). */
   ipHash: string | null;
 };
@@ -97,10 +102,11 @@ function buildRules(cfg: GuardrailConfig, who: Requester, now: Date): Rule[] {
       retryAfterSec: secondsUntilNextHour(now),
     });
   }
+  const anonymous = who.subjectKind === "visitor";
   rules.push({
     spec: {
-      key: `user_${dayKey(now)}_${who.emailHash}`,
-      limit: cfg.dailyRunsPerUser,
+      key: `${anonymous ? "anon" : "user"}_${dayKey(now)}_${who.subjectHash}`,
+      limit: anonymous ? cfg.dailyRunsPerAnonymous : cfg.dailyRunsPerUser,
       expiresAt: dailyExpiry,
     },
     code: "DAILY_QUOTA_EXCEEDED",

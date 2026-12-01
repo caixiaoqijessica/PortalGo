@@ -12,8 +12,10 @@
 import type { GuardrailConfig } from "./config";
 
 export type AuditEntry = {
-  action: "pause_generation" | "resume_generation";
-  enabled: boolean;
+  action: "pause_generation" | "resume_generation" | "experiment_update";
+  enabled?: boolean;
+  /** Human-readable summary, e.g. "email_gate: 0% → 10%". */
+  detail?: string;
   at: string;
   note?: string;
 };

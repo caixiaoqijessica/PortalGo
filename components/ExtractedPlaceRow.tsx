@@ -1,6 +1,13 @@
 "use client";
 
-import { Clock, DollarSign, ExternalLink, MapPin, Star } from "lucide-react";
+import {
+  Clock,
+  DollarSign,
+  ExternalLink,
+  Flag,
+  MapPin,
+  Star,
+} from "lucide-react";
 import type { Place } from "@/lib/types";
 import { displayPriceLabel, getPlaceDetails } from "@/lib/place-details";
 import { formatPlaceListLabel } from "@/lib/place-type-label";
@@ -12,6 +19,8 @@ type ExtractedPlaceRowProps = {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   onSelect?: () => void;
+  /** When set, shows a "wrong place?" button on the photo. Omitted for demo data. */
+  onReport?: () => void;
 };
 
 export function ExtractedPlaceRow({
@@ -21,6 +30,7 @@ export function ExtractedPlaceRow({
   checked,
   onCheckedChange,
   onSelect,
+  onReport,
 }: ExtractedPlaceRowProps) {
   const details = place.details ?? getPlaceDetails(place, destination);
   const isSearchLink = !details.officialWebsite;
@@ -64,6 +74,21 @@ export function ExtractedPlaceRow({
           />
           <span className="text-xs font-semibold text-violet-700">Export</span>
         </label>
+
+        {onReport && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onReport();
+            }}
+            className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-lg bg-white/90 backdrop-blur-sm px-2.5 py-1.5 text-xs font-semibold text-violet-600 shadow-sm hover:text-violet-900"
+            aria-label={`Report ${place.name} as a wrong place`}
+          >
+            <Flag className="h-3.5 w-3.5" />
+            Wrong place?
+          </button>
+        )}
       </div>
 
       <button

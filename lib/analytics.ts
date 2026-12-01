@@ -7,6 +7,10 @@
  * Event dictionary: docs/observability.md.
  */
 export type AnalyticsEvent =
+  | "experiment_exposure"
+  | "email_gate_shown"
+  | "email_gate_dismissed"
+  | "feedback_submitted"
   | "email_submitted"
   | "link_submitted"
   | "generation_started"
@@ -35,12 +39,23 @@ function gtagPush(..._args: unknown[]) {
   window.dataLayer!.push(arguments);
 }
 
+// Experiment arms are attached to every event as `exp_<experiment>` so any GA4 report can be
+// segmented by arm. Set once the arm is known (see hooks/useEmailGateVariant).
+let experimentContext: Record<string, string> = {};
+
+export function setExperimentContext(context: Record<string, string>): void {
+  experimentContext = { ...context };
+}
+
 export function trackEvent(name: AnalyticsEvent, params: Params = {}): void {
   if (typeof window === "undefined") return;
   if (!process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID) return;
 
   try {
     const clean: Record<string, string | number | boolean> = {};
+    for (const [key, value] of Object.entries(experimentContext)) {
+      clean[`exp_${key}`] = value;
+    }
     for (const [key, value] of Object.entries(params)) {
       if (value != null) clean[key] = value;
     }
