@@ -1,0 +1,14 @@
+{
+  "id": "invalid-json-output",
+  "description": "The model answers in prose instead of JSON; the run must fail cleanly with a clear code.",
+  "tags": [
+    "error",
+    "parsing"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nTwo Tokyo bars worth the trip: Bar Trench and Gen Yamamoto\n\nHashtags: #tokyo\n\nMusic: original sound",
+  "expectError": "LLM_BAD_JSON",
+  "modelOutputRaw": "Sure! Here are the places I found: Bar Trench and Gen Yamamoto. Let me know if you need anything else!"
+}

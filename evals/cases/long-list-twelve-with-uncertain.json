@@ -1,0 +1,122 @@
+{
+  "id": "long-list-twelve-with-uncertain",
+  "description": "Twelve places; the model is unsure about two of them (below the 70 cut-off), so the filter drops two true places.",
+  "tags": [
+    "long-list",
+    "low-confidence",
+    "known-limitation"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\n12 ramen shops in Tokyo, ranked 🍜\n1. Ichiran Shibuya\n2. Afuri Harajuku\n3. Fuunji Shinjuku\n4. Ivan Ramen\n5. Menya Musashi\n6. Tsuta\n7. Nakiryu\n8. Ramen Nagi\n9. Rokurinsha\n10. Mensho Tokyo\n11. Konjiki Hototogisu\n12. Kikanbo\n\nHashtags: #tokyo #ramen\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Ichiran Shibuya",
+      "Afuri Harajuku",
+      "Fuunji Shinjuku",
+      "Ivan Ramen",
+      "Menya Musashi",
+      "Tsuta",
+      "Nakiryu",
+      "Ramen Nagi",
+      "Rokurinsha",
+      "Mensho Tokyo",
+      "Konjiki Hototogisu",
+      "Kikanbo"
+    ]
+  },
+  "knownLimitation": "True places the model rates below 70 % confidence are dropped by design (precision over recall)",
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Ichiran Shibuya",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Ichiran Shibuya",
+        "order": 1
+      },
+      {
+        "name": "Afuri Harajuku",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Afuri Harajuku",
+        "order": 2
+      },
+      {
+        "name": "Fuunji Shinjuku",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Fuunji Shinjuku",
+        "order": 3
+      },
+      {
+        "name": "Ivan Ramen",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Ivan Ramen",
+        "order": 4
+      },
+      {
+        "name": "Menya Musashi",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Menya Musashi",
+        "order": 5
+      },
+      {
+        "name": "Tsuta",
+        "confidence": 60,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Tsuta",
+        "order": 6
+      },
+      {
+        "name": "Nakiryu",
+        "confidence": 60,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Nakiryu",
+        "order": 7
+      },
+      {
+        "name": "Ramen Nagi",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Ramen Nagi",
+        "order": 8
+      },
+      {
+        "name": "Rokurinsha",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Rokurinsha",
+        "order": 9
+      },
+      {
+        "name": "Mensho Tokyo",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Mensho Tokyo",
+        "order": 10
+      },
+      {
+        "name": "Konjiki Hototogisu",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Konjiki Hototogisu",
+        "order": 11
+      },
+      {
+        "name": "Kikanbo",
+        "confidence": 92,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Kikanbo",
+        "order": 12
+      }
+    ],
+    "days": []
+  }
+}

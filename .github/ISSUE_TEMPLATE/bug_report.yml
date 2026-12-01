@@ -1,0 +1,46 @@
+name: Bug report
+description: Something broke, or a result was wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did you get instead?
+    validations:
+      required: true
+  - type: input
+    id: video
+    attributes:
+      label: Video link (if it involved a video)
+      placeholder: https://www.tiktok.com/...
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Paste the link\n2. Press Extract\n3. ..."
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem?
+      options:
+        - A place was wrong or made up
+        - A real place was missing
+        - Generation failed with an error
+        - Too slow
+        - Layout or UI problem
+        - Export to Google Maps
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: when
+    attributes:
+      label: When did it happen?
+      description: Date, time and time zone. Every run is logged, so this is how we find yours without asking for anything else.
+      placeholder: 2 Dec, about 14:30 SGT
+  - type: textarea
+    id: env
+    attributes:
+      label: Device and browser
+      placeholder: iPhone 15, Safari

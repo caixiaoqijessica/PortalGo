@@ -1,0 +1,61 @@
+{
+  "id": "hallucinated-famous-landmarks",
+  "description": "The model pads the list with famous landmarks that the source never mentions; they must be dropped.",
+  "tags": [
+    "hallucination"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nShinjuku bar hopping 🥃\nStop 1: Bar Benfiddich\nStop 2: Albatross G\nStop 3: Bar Plastic Model\n\nHashtags: #shinjuku #barhopping\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Bar Benfiddich",
+      "Albatross G",
+      "Bar Plastic Model"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Bar Benfiddich",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar Benfiddich",
+        "order": 1
+      },
+      {
+        "name": "Albatross G",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Albatross G",
+        "order": 2
+      },
+      {
+        "name": "Bar Plastic Model",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar Plastic Model",
+        "order": 3
+      },
+      {
+        "name": "Tokyo Skytree",
+        "confidence": 90,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "the famous Tokyo Skytree view",
+        "order": 4
+      },
+      {
+        "name": "Senso-ji Temple",
+        "confidence": 88,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Senso-ji Temple at night",
+        "order": 5
+      }
+    ],
+    "days": []
+  }
+}

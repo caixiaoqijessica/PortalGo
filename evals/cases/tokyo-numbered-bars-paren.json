@@ -1,0 +1,65 @@
+{
+  "id": "tokyo-numbered-bars-paren",
+  "description": "Numbered list with the neighbourhood in parentheses; the model gets everything right.",
+  "tags": [
+    "numbered-list",
+    "parentheses",
+    "happy-path"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\n5 hidden bars in Tokyo you NEED to visit 🍸\n1. Bar Trench (Ebisu)\n2. Bar Benfiddich (Shinjuku)\n3. Gen Yamamoto (Azabu-Juban)\n4. Bar High Five (Ginza)\n5. Albatross G (Golden Gai)\n\nHashtags: #tokyo #tokyobars #nightlife\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Bar Trench",
+      "Bar Benfiddich",
+      "Gen Yamamoto",
+      "Bar High Five",
+      "Albatross G"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Bar Trench",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar Trench",
+        "order": 1
+      },
+      {
+        "name": "Bar Benfiddich",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar Benfiddich",
+        "order": 2
+      },
+      {
+        "name": "Gen Yamamoto",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Gen Yamamoto",
+        "order": 3
+      },
+      {
+        "name": "Bar High Five",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar High Five",
+        "order": 4
+      },
+      {
+        "name": "Albatross G",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Albatross G",
+        "order": 5
+      }
+    ],
+    "days": []
+  }
+}

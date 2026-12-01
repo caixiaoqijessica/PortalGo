@@ -1,0 +1,48 @@
+{
+  "id": "real-quote-launders-invented-name",
+  "description": "The model invents a name but cites a real sentence from the source as evidence; the filter accepts it.",
+  "tags": [
+    "false-positive",
+    "known-limitation"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nGolden Gai is full of tiny bars 🏮 We loved Albatross G and Champion, plus one more tiny bar in Golden Gai!\n\nHashtags: #goldengai\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Albatross G",
+      "Champion"
+    ]
+  },
+  "knownLimitation": "A real quotation as evidence lets an invented name through",
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Albatross G",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Albatross G",
+        "order": 1
+      },
+      {
+        "name": "Champion",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Champion",
+        "order": 2
+      },
+      {
+        "name": "Golden Dragon Bar",
+        "confidence": 82,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "one more tiny bar in Golden Gai",
+        "order": 3
+      }
+    ],
+    "days": []
+  }
+}

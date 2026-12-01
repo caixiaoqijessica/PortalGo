@@ -118,8 +118,18 @@ function isPlaceholderName(name: string): boolean {
   return PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(name.trim()));
 }
 
+/**
+ * Lower-case, collapse whitespace and unify typographic quotes with straight ones. Phone keyboards
+ * turn ' into ’ in captions, while the model usually answers with a straight apostrophe, so
+ * "L’Ami Jean" in the source must match "L'Ami Jean" from the model.
+ */
 function normalizeForMatch(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, " ").trim();
+  return text
+    .toLowerCase()
+    .replace(/[‘’ʼ´`]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function nameAppearsInSource(name: string, sourceText: string): boolean {
@@ -129,13 +139,9 @@ function nameAppearsInSource(name: string, sourceText: string): boolean {
   if (normalizedName.length < 2) return false;
   if (normalizedSource.includes(normalizedName)) return true;
 
-  const simplifiedName = normalizedName.replace(/['']/g, "'");
-  const simplifiedSource = normalizedSource.replace(/['']/g, "'");
-  if (simplifiedSource.includes(simplifiedName)) return true;
-
-  const tokens = simplifiedName.split(/\s+/).filter((t) => t.length >= 3);
+  const tokens = normalizedName.split(/\s+/).filter((t) => t.length >= 3);
   if (tokens.length > 0) {
-    const matched = tokens.filter((token) => simplifiedSource.includes(token));
+    const matched = tokens.filter((token) => normalizedSource.includes(token));
     if (tokens.length === 1 && matched.length === 1) return true;
     if (matched.length >= Math.ceil(tokens.length * 0.7)) return true;
   }
@@ -161,9 +167,11 @@ function filterHallucinatedPlaces(
   return places.filter((place) => {
     if (isPlaceholderName(place.name)) return false;
 
+    // Keep a place only if its name is in the source, or the model quoted source text as proof.
+    // A place with NO evidence is not "unchallenged": without a quote there is nothing to verify
+    // it against, so it must stand on the name alone.
     const inSource = nameAppearsInSource(place.name, sourceText);
-    const evidenceOk =
-      !place.evidence || evidenceMatchesSource(place.evidence, sourceText);
+    const evidenceOk = evidenceMatchesSource(place.evidence, sourceText);
 
     if (!inSource && !evidenceOk) return false;
     if (place.confidence < 70) return false;

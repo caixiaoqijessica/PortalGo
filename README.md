@@ -117,6 +117,46 @@ Experiment rollout playbook, statistics notes and the feedback process: [docs/ex
 Details, error codes and the runbook: [docs/observability.md](docs/observability.md).
 Product goals and metrics: [docs/product-brief.md](docs/product-brief.md).
 
+## Development
+
+Requires Node 22 or newer (`nvm use` reads `.nvmrc`).
+
+```bash
+npm run dev         # local server
+npm run lint        # ESLint, zero warnings allowed
+npm run typecheck   # tsc --noEmit
+npm test            # compiles lib/ + API routes, runs ~240 tests with Node's built-in runner (no extra dependencies)
+npm run eval        # golden-set accuracy check of place extraction (offline, free)
+npm run ci          # lint + typecheck + test + build: exactly what GitHub Actions runs on every pull request
+```
+
+- **Tests** use in-memory fakes for Firestore and Supabase and never touch the network, so they need no keys.
+- **The golden-set eval** replays 21 recorded cases through the real extraction code and gates on precision,
+  recall and hallucination rate. `npm run eval -- --live` runs the same cases against the real model to compare
+  models or prompts (costs money; not in CI). See [`evals/README.md`](evals/README.md).
+- **CI** (`.github/workflows/ci.yml`) runs lint, typecheck, tests plus the eval, and the production build.
+- **How changes ship:** [`docs/delivery/process.md`](docs/delivery/process.md). **How a release rolls out and
+  rolls back:** [`docs/delivery/rollout-runbook.md`](docs/delivery/rollout-runbook.md).
+
+### Docs
+
+| Doc | What's in it |
+| --- | --- |
+| [`docs/architecture.md`](docs/architecture.md) | How it works, its limits, a queue-and-worker alternative, mapping to platform primitives |
+| [`docs/observability.md`](docs/observability.md) | Run tracking, guardrails, error codes, health check, runbook |
+| [`docs/experiments.md`](docs/experiments.md) | Experiments, canary ramps, feedback loop |
+| [`docs/decisions/`](docs/decisions/README.md) | Decision gates for accounts and payments |
+| [`docs/unit-economics.md`](docs/unit-economics.md) | Cost per run and break-even price |
+| [`docs/design/admin-console.md`](docs/design/admin-console.md) | Admin console requirements, wireframes, permission model |
+| [`docs/user-guide.md`](docs/user-guide.md) | For people using PortalGo |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed, by phase |
+
+## Feedback
+
+On a result page: **Was this list accurate?**, **Wrong place?** on any photo, and **Suggest an improvement**.
+Bugs and feature requests: [open an issue](https://github.com/caixiaoqijessica/PortalGo/issues/new/choose).
+All of it lands in one triage queue (`/admin/feedback`).
+
 ## Deploy on Vercel
 
 1. Push to GitHub
@@ -153,6 +193,10 @@ lib/decisions/          # Decision gates: thresholds and evaluation
 lib/economics/          # Unit-economics model and cost measurement
 lib/survey/             # Survey settings, price assignment, browser eligibility
 lib/metrics/            # Daily counters for signals the run log can't see
-docs/                   # Product brief, observability guide
+docs/                   # Product brief, architecture, observability, experiments, delivery, design
+docs/delivery/          # How we ship (process) and how a release rolls out (runbook)
+evals/                  # Golden-set accuracy evaluation of place extraction
+tests/                  # Unit, route, pipeline and eval tests (node:test, in-memory fakes)
+.github/                # CI workflow, PR and issue templates, Dependabot
 supabase/               # Migrations and metric queries
 ```

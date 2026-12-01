@@ -1,0 +1,35 @@
+{
+  "id": "all-hallucinated-error",
+  "description": "Vibes only: the model invents famous Bali places; every one is filtered out.",
+  "tags": [
+    "error",
+    "hallucination"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nMy trip to Bali was AMAZING 🌴 the food, the beaches, the people... can't wait to go back!\n\nHashtags: #bali #travel\n\nMusic: original sound",
+  "expectError": "NO_PLACES_FOUND",
+  "modelOutput": {
+    "destination": "Bali",
+    "country": "Indonesia",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Uluwatu Temple",
+        "confidence": 90,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "",
+        "order": 1
+      },
+      {
+        "name": "Tegallalang Rice Terrace",
+        "confidence": 88,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "",
+        "order": 2
+      }
+    ],
+    "days": []
+  }
+}

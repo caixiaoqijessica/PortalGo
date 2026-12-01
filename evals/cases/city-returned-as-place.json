@@ -1,0 +1,48 @@
+{
+  "id": "city-returned-as-place",
+  "description": "The model returns the city itself as a place; the word is in the source, so it is kept.",
+  "tags": [
+    "false-positive",
+    "known-limitation"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nTokyo nights 🌃 You have to try Bar Trench and Bar Benfiddich when you're in Tokyo!\n\nHashtags: #tokyo\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Bar Trench",
+      "Bar Benfiddich"
+    ]
+  },
+  "knownLimitation": "A generic word from the source (here the city) passes the 'name is in the source' check",
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Bar Trench",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar Trench",
+        "order": 1
+      },
+      {
+        "name": "Bar Benfiddich",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar Benfiddich",
+        "order": 2
+      },
+      {
+        "name": "Tokyo",
+        "confidence": 85,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "when you're in Tokyo",
+        "order": 3
+      }
+    ],
+    "days": []
+  }
+}

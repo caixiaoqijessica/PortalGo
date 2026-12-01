@@ -1,0 +1,50 @@
+{
+  "id": "onscreen-text-only",
+  "description": "Empty caption; the names only appear as overlay text read from the video frames.",
+  "tags": [
+    "vision",
+    "on-screen"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nHashtags: #tsukiji #sushi\n\nMusic: original sound\n\nOn-screen text:\n1 Sushi Dai\n2 Daiwa Sushi\n3 Tsukiji Sushisei",
+  "hasOnScreenText": true,
+  "onScreenText": "1 Sushi Dai\n2 Daiwa Sushi\n3 Tsukiji Sushisei",
+  "expected": {
+    "places": [
+      "Sushi Dai",
+      "Daiwa Sushi",
+      "Tsukiji Sushisei"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Sushi Dai",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Sushi Dai",
+        "order": 1
+      },
+      {
+        "name": "Daiwa Sushi",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Daiwa Sushi",
+        "order": 2
+      },
+      {
+        "name": "Tsukiji Sushisei",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Tsukiji Sushisei",
+        "order": 3
+      }
+    ],
+    "days": []
+  }
+}

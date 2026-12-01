@@ -78,10 +78,7 @@ export function isGooglePlacesConfigured(): boolean {
   return Boolean(getPlacesApiKey());
 }
 
-export function formatPriceLabel(
-  priceLevel?: number,
-  _types?: string[]
-): string {
+export function formatPriceLabel(priceLevel?: number): string {
   if (priceLevel == null) return "—";
   if (priceLevel === 0) return "Free";
   if (priceLevel === 1) return "$";
@@ -224,7 +221,7 @@ function mapGooglePlaceToDetails(
     ...(priceLevel != null
       ? {
           priceLevel,
-          priceLabel: formatPriceLabel(priceLevel, types),
+          priceLabel: formatPriceLabel(priceLevel),
         }
       : { priceLabel: "—" }),
     ...(duration != null ? { typicalDurationMinutes: duration } : {}),

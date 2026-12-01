@@ -1,0 +1,56 @@
+{
+  "id": "paris-typographic-apostrophe",
+  "description": "Typographic apostrophe in the source, straight apostrophe from the model, accents in the names.",
+  "tags": [
+    "unicode",
+    "quotes"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nParis bistros ❤️\n1. Café de Flore\n2. L’Ami Jean\n3. Le Comptoir du Relais\n4. Septime\n\nHashtags: #paris #bistro\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Café de Flore",
+      "L'Ami Jean",
+      "Le Comptoir du Relais",
+      "Septime"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Paris",
+    "country": "France",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Café de Flore",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Café de Flore",
+        "order": 1
+      },
+      {
+        "name": "L'Ami Jean",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "L'Ami Jean",
+        "order": 2
+      },
+      {
+        "name": "Le Comptoir du Relais",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Le Comptoir du Relais",
+        "order": 3
+      },
+      {
+        "name": "Septime",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Septime",
+        "order": 4
+      }
+    ],
+    "days": []
+  }
+}

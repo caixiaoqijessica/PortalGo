@@ -1,0 +1,61 @@
+{
+  "id": "placeholder-names-mixed",
+  "description": "The model returns generic placeholders next to the real names.",
+  "tags": [
+    "hallucination",
+    "placeholder"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nOur favourite izakayas in Osaka 🏮\n1. Kuromon Sakaba\n2. Yamachan Dotonbori\n\nHashtags: #osaka #izakaya\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Kuromon Sakaba",
+      "Yamachan Dotonbori"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Osaka",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Kuromon Sakaba",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Kuromon Sakaba",
+        "order": 1
+      },
+      {
+        "name": "Bar A",
+        "confidence": 90,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "",
+        "order": 2
+      },
+      {
+        "name": "Venue B",
+        "confidence": 90,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "",
+        "order": 3
+      },
+      {
+        "name": "Yamachan Dotonbori",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Yamachan Dotonbori",
+        "order": 4
+      },
+      {
+        "name": "Place 1",
+        "confidence": 85,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "",
+        "order": 5
+      }
+    ],
+    "days": []
+  }
+}

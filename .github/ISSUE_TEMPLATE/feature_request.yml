@@ -1,0 +1,31 @@
+name: Feature request or feedback
+description: Suggest an improvement, or tell us what you would like it to do
+labels: [enhancement, needs-triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the problem or the goal first, not the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does this come up?
+      options:
+        - Every time I use PortalGo
+        - Most times
+        - Sometimes
+        - Rarely
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What do you do today instead?
+      description: A workaround tells us how much this hurts.

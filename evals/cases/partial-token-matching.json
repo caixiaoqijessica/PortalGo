@@ -1,0 +1,47 @@
+{
+  "id": "partial-token-matching",
+  "description": "A shortened name still matches; a made-up neighbour that shares one word is rejected.",
+  "tags": [
+    "matching",
+    "hallucination"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nUbud in one day 🌿\nBali Swing at Ubud, then the Campuhan Ridge Walk\n\nHashtags: #ubud #bali\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Bali Swing",
+      "Campuhan Ridge Walk"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Bali",
+    "country": "Indonesia",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Bali Swing",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bali Swing at Ubud",
+        "order": 1
+      },
+      {
+        "name": "Campuhan Ridge Walk",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Campuhan Ridge Walk",
+        "order": 2
+      },
+      {
+        "name": "Ubud Palace",
+        "confidence": 85,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "",
+        "order": 3
+      }
+    ],
+    "days": []
+  }
+}

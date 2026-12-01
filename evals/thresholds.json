@@ -1,0 +1,17 @@
+{
+  "_comment": "Offline replay is deterministic, so any drop is a code regression: zero tolerance. Live numbers are a starting point for a noisy model; tighten them after the first recorded live baseline (see evals/README.md).",
+  "offline": {
+    "minPrecision": 1,
+    "minRecall": 1,
+    "minF1": 1,
+    "maxHallucinationRate": 0,
+    "minExactMatchRate": 1
+  },
+  "live": {
+    "minPrecision": 0.9,
+    "minRecall": 0.85,
+    "minF1": 0.88,
+    "maxHallucinationRate": 0.1,
+    "minExactMatchRate": 0.7
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "id": "kyoto-cafes-emoji-bullets",
+  "description": "Emoji bullets and hashtags; one name starts with a symbol.",
+  "tags": [
+    "emoji",
+    "hashtags",
+    "happy-path"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nKyoto café crawl ☕🍵\n☕ % Arabica Higashiyama\n☕ Weekenders Coffee\n☕ Kaikado Cafe\n☕ Ogawa Coffee Karasuma\n\nHashtags: #kyoto #cafe #coffeetok\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "% Arabica Higashiyama",
+      "Weekenders Coffee",
+      "Kaikado Cafe",
+      "Ogawa Coffee Karasuma"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Kyoto",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "% Arabica Higashiyama",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "% Arabica Higashiyama",
+        "order": 1
+      },
+      {
+        "name": "Weekenders Coffee",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Weekenders Coffee",
+        "order": 2
+      },
+      {
+        "name": "Kaikado Cafe",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Kaikado Cafe",
+        "order": 3
+      },
+      {
+        "name": "Ogawa Coffee Karasuma",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Ogawa Coffee Karasuma",
+        "order": 4
+      }
+    ],
+    "days": []
+  }
+}

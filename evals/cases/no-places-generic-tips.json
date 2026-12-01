@@ -1,0 +1,20 @@
+{
+  "id": "no-places-generic-tips",
+  "description": "Travel tips with no named venue; the model correctly returns nothing.",
+  "tags": [
+    "error",
+    "no-places"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\n5 tips for travelling Japan on a budget 💴\nGet a rail pass, travel off-season, eat at conbini, stay in capsule hotels, walk a lot!\n\nHashtags: #japantravel #budgettravel\n\nMusic: original sound",
+  "expectError": "NO_PLACES_FOUND",
+  "modelOutput": {
+    "destination": "",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [],
+    "days": []
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "minimal-source-no-text",
+  "description": "Nothing to read: no caption and no on-screen text. Must stop before calling the model.",
+  "tags": [
+    "error",
+    "minimal"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "minimal",
+  "sourceText": "Video URL: https://www.tiktok.com/@x/video/1",
+  "expectError": "INSUFFICIENT_SOURCE_TEXT"
+}

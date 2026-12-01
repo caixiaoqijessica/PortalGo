@@ -1,0 +1,48 @@
+{
+  "id": "creator-handle-as-place",
+  "description": "The model returns the creator's handle as a place. It appears in the text, so the filter keeps it.",
+  "tags": [
+    "false-positive",
+    "known-limitation"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @barhoppertokyo\n\nCaption:\nFollow @barhoppertokyo for more! 🍸 Places: Bar High Five, Gen Yamamoto\n\nHashtags: #tokyo\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Bar High Five",
+      "Gen Yamamoto"
+    ]
+  },
+  "knownLimitation": "A creator handle that appears in the text passes the 'name is in the source' check",
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Bar High Five",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar High Five",
+        "order": 1
+      },
+      {
+        "name": "Gen Yamamoto",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Gen Yamamoto",
+        "order": 2
+      },
+      {
+        "name": "@barhoppertokyo",
+        "confidence": 80,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Follow @barhoppertokyo",
+        "order": 3
+      }
+    ],
+    "days": []
+  }
+}

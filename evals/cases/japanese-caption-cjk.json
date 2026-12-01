@@ -1,0 +1,48 @@
+{
+  "id": "japanese-caption-cjk",
+  "description": "Non-English caption: names in Japanese script must survive matching and de-duplication.",
+  "tags": [
+    "cjk",
+    "non-english"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\n新宿のバー3選 🍸\n1. バー トレンチ\n2. ゴールデン街 ともしび\n3. バー ハイファイブ\n\nHashtags: #新宿 #バー\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "バー トレンチ",
+      "ゴールデン街 ともしび",
+      "バー ハイファイブ"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "バー トレンチ",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "バー トレンチ",
+        "order": 1
+      },
+      {
+        "name": "ゴールデン街 ともしび",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "ゴールデン街 ともしび",
+        "order": 2
+      },
+      {
+        "name": "バー ハイファイブ",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "バー ハイファイブ",
+        "order": 3
+      }
+    ],
+    "days": []
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "id": "duplicates-different-case",
+  "description": "The same place is returned several times with different capitalisation.",
+  "tags": [
+    "dedupe"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nEbisu night out 🌙\nFirst Bar Trench, then Ginza Bar Orchard, then Bar Libre\n\nHashtags: #ebisu\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Bar Trench",
+      "Ginza Bar Orchard",
+      "Bar Libre"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Bar Trench",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar Trench",
+        "order": 1
+      },
+      {
+        "name": "bar trench",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "bar trench",
+        "order": 2
+      },
+      {
+        "name": "Ginza Bar Orchard",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Ginza Bar Orchard",
+        "order": 3
+      },
+      {
+        "name": "BAR TRENCH",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "BAR TRENCH",
+        "order": 4
+      },
+      {
+        "name": "Bar Libre",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar Libre",
+        "order": 5
+      }
+    ],
+    "days": []
+  }
+}

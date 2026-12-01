@@ -1,0 +1,18 @@
+{
+  "id": "fenced-json-output",
+  "description": "The model wraps its JSON in a markdown fence, which it often does despite instructions.",
+  "tags": [
+    "parsing"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nTwo Tokyo bars worth the trip: Bar Trench and Gen Yamamoto\n\nHashtags: #tokyo\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Bar Trench",
+      "Gen Yamamoto"
+    ]
+  },
+  "modelOutputRaw": "```json\n{\n  \"destination\": \"Tokyo\",\n  \"country\": \"Japan\",\n  \"title\": \"Trip\",\n  \"places\": [\n    {\n      \"name\": \"Bar Trench\",\n      \"confidence\": 95,\n      \"whyVisit\": \"A spot the creator recommends.\",\n      \"evidence\": \"Bar Trench\",\n      \"order\": 1\n    },\n    {\n      \"name\": \"Gen Yamamoto\",\n      \"confidence\": 95,\n      \"whyVisit\": \"A spot the creator recommends.\",\n      \"evidence\": \"Gen Yamamoto\",\n      \"order\": 2\n    }\n  ],\n  \"days\": []\n}\n```"
+}

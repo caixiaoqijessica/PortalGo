@@ -1,0 +1,57 @@
+{
+  "id": "instagram-pin-emojis",
+  "description": "Instagram caption using 📍 pins, one name with a hyphen.",
+  "tags": [
+    "instagram",
+    "emoji",
+    "happy-path"
+  ],
+  "synthetic": true,
+  "platform": "instagram",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nKyoto bucket list 📍\n📍 Fushimi Inari Taisha\n📍 Nishiki Market\n📍 Gion Shirakawa\n📍 Kiyomizu-dera\n\nHashtags: #kyoto #bucketlist\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Fushimi Inari Taisha",
+      "Nishiki Market",
+      "Gion Shirakawa",
+      "Kiyomizu-dera"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Kyoto",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Fushimi Inari Taisha",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Fushimi Inari Taisha",
+        "order": 1
+      },
+      {
+        "name": "Nishiki Market",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Nishiki Market",
+        "order": 2
+      },
+      {
+        "name": "Gion Shirakawa",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Gion Shirakawa",
+        "order": 3
+      },
+      {
+        "name": "Kiyomizu-dera",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Kiyomizu-dera",
+        "order": 4
+      }
+    ],
+    "days": []
+  }
+}

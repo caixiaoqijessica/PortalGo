@@ -48,6 +48,9 @@ export default function HomePage() {
 
   useEffect(() => {
     const stored = localStorage.getItem(EMAIL_STORAGE_KEY);
+    // Read after mount on purpose: localStorage doesn't exist while rendering on the server, so
+    // reading it during render would make the first client render differ from the server's.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (stored) setEmail(stored);
   }, []);
 

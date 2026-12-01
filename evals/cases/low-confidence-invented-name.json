@@ -1,0 +1,47 @@
+{
+  "id": "low-confidence-invented-name",
+  "description": "The creator mentions an unnamed bar; the model invents a name for it at low confidence.",
+  "tags": [
+    "hallucination",
+    "low-confidence"
+  ],
+  "synthetic": true,
+  "platform": "tiktok",
+  "contentRichness": "rich",
+  "sourceText": "Creator: @travelcreator\n\nCaption:\nQuiet Ebisu bars 🕯️\nBar Trench and Zoetrope. There was also some bar with a blue door near the station, no idea of the name!\n\nHashtags: #ebisu\n\nMusic: original sound",
+  "expected": {
+    "places": [
+      "Bar Trench",
+      "Zoetrope"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Tokyo",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Bar Trench",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Bar Trench",
+        "order": 1
+      },
+      {
+        "name": "Zoetrope",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Zoetrope",
+        "order": 2
+      },
+      {
+        "name": "Blue Door Bar",
+        "confidence": 55,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "bar with a blue door",
+        "order": 3
+      }
+    ],
+    "days": []
+  }
+}

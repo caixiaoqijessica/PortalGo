@@ -1,0 +1,49 @@
+{
+  "id": "osaka-ramen-youtube-title-list",
+  "description": "YouTube Short where the place names are in the title, comma separated.",
+  "tags": [
+    "youtube",
+    "comma-list",
+    "happy-path"
+  ],
+  "synthetic": true,
+  "platform": "youtube",
+  "contentRichness": "rich",
+  "sourceText": "Video URL: https://www.youtube.com/shorts/synthetic\n\nTitle: Top 3 ramen in Osaka: Ichiran Dotonbori, Kinryu Ramen, Menya Joroku\n\nCreator: Travel Channel\n\nDescription:\nSlurping my way through Osaka!",
+  "expected": {
+    "places": [
+      "Ichiran Dotonbori",
+      "Kinryu Ramen",
+      "Menya Joroku"
+    ]
+  },
+  "modelOutput": {
+    "destination": "Osaka",
+    "country": "Japan",
+    "title": "Trip",
+    "places": [
+      {
+        "name": "Ichiran Dotonbori",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Ichiran Dotonbori",
+        "order": 1
+      },
+      {
+        "name": "Kinryu Ramen",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Kinryu Ramen",
+        "order": 2
+      },
+      {
+        "name": "Menya Joroku",
+        "confidence": 95,
+        "whyVisit": "A spot the creator recommends.",
+        "evidence": "Menya Joroku",
+        "order": 3
+      }
+    ],
+    "days": []
+  }
+}

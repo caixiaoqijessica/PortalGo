@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "rootDir": ".",
+    "outDir": ".test-build",
+    "baseUrl": ".",
+    "paths": { "@/*": ["./*"] },
+    "types": ["node"]
+  },
+  "include": [
+    "tests/types/*.d.ts",
+    "lib/**/*.ts",
+    "app/api/**/*.ts",
+    "app/admin/actions.ts"
+  ],
+  "exclude": ["node_modules", ".test-build", ".next"]
+}

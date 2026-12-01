@@ -1,0 +1,22 @@
+version: 2
+updates:
+  # Dependency updates arrive as PRs and go through the same CI as any other change.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # One PR for routine bumps; majors stay separate so they get a proper look.
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Next.js majors have breaking changes (see AGENTS.md); upgrade deliberately, not by bot.
+      - dependency-name: next
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
