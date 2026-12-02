@@ -2,10 +2,17 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { getFirestoreDb } from "../firebase-admin";
 import type { CounterSpec, CounterStore, ReserveOutcome } from "./limits";
-import type { AuditEntry, FlagStore, GenerationFlag } from "./flags";
+import type {
+  AuditEntry,
+  AuditSnapshot,
+  AuditTarget,
+  FlagStore,
+  GenerationChange,
+  GenerationFlag,
+} from "./flags";
 import { validateSetting, type ExperimentConfig, type ExperimentSetting } from "../experiments/config";
 import { EXPERIMENT_KEYS, type ExperimentKey } from "../experiments/definitions";
-import type { ExperimentConfigStore } from "../experiments/store";
+import type { ChangeMeta, ExperimentConfigStore } from "../experiments/store";
 import { sanitizeAlertState, type AlertState } from "../observability/alerts";
 
 const COUNTERS = "usage_counters";
@@ -13,6 +20,11 @@ const CONFIG = "config";
 const RUNTIME_DOC = "runtime";
 const EXPERIMENTS_DOC = "experiments";
 const ALERTS_DOC = "alerts";
+
+/** Firestore rejects `undefined`; drop it (and anything else JSON can't hold) before writing. */
+function plain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
 const AUDIT = "admin_audit";
 
 /**
@@ -106,7 +118,8 @@ export class FirestoreExperimentStore implements ExperimentConfigStore {
     key: ExperimentKey,
     setting: ExperimentSetting,
     previous: ExperimentSetting | undefined,
-    now: Date
+    now: Date,
+    meta: ChangeMeta
   ): Promise<void> {
     const db = getFirestoreDb();
     const at = now.toISOString();
@@ -120,11 +133,16 @@ export class FirestoreExperimentStore implements ExperimentConfigStore {
       { mergeFields: [key] }
     );
     batch.set(db.collection(AUDIT).doc(), {
-      action: "experiment_update",
+      action: meta.undoes ? "undo" : "experiment_update",
       enabled: setting.treatmentPercent > 0,
       detail: `${key}: ${previous?.treatmentPercent ?? 0}% → ${setting.treatmentPercent}%`,
       at,
       note: setting.note ?? null,
+      actor: meta.actor,
+      target: key,
+      before: previous ? plain(previous) : null,
+      after: plain(setting),
+      ...(meta.undoes ? { undoes: meta.undoes } : {}),
     });
     await batch.commit();
   }
@@ -144,28 +162,45 @@ export class FirestoreFlagStore implements FlagStore {
       enabled: data.generationEnabled,
       updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : undefined,
       note: typeof data.note === "string" ? data.note : undefined,
+      until: typeof data.until === "string" ? data.until : undefined,
+      actor: typeof data.actor === "string" ? data.actor : undefined,
     };
   }
 
-  async writeGenerationFlag(
-    enabled: boolean,
-    note: string | undefined,
-    now: Date
-  ): Promise<void> {
+  async writeGenerationFlag(change: GenerationChange, now: Date): Promise<void> {
     const db = getFirestoreDb();
     const at = now.toISOString();
-    const batch = db.batch();
 
+    // What it was, for the audit entry and for undo.
+    const current = await this.readGenerationFlag();
+    const before = current
+      ? { enabled: current.enabled, ...(current.until ? { until: current.until } : {}) }
+      : null;
+    const after = { enabled: change.enabled, ...(change.until ? { until: change.until } : {}) };
+
+    const batch = db.batch();
     batch.set(
       db.collection(CONFIG).doc(RUNTIME_DOC),
-      { generationEnabled: enabled, updatedAt: at, note: note ?? null },
+      {
+        generationEnabled: change.enabled,
+        updatedAt: at,
+        note: change.note ?? null,
+        until: change.until ?? null,
+        actor: change.actor,
+      },
       { merge: true }
     );
     batch.set(db.collection(AUDIT).doc(), {
-      action: enabled ? "resume_generation" : "pause_generation",
-      enabled,
+      action: change.undoes ? "undo" : change.enabled ? "resume_generation" : "pause_generation",
+      enabled: change.enabled,
+      detail: describeGenerationChange(change),
       at,
-      note: note ?? null,
+      note: change.note ?? null,
+      actor: change.actor,
+      target: "generation",
+      before,
+      after,
+      ...(change.undoes ? { undoes: change.undoes } : {}),
     });
     await batch.commit();
   }
@@ -182,18 +217,37 @@ export class FirestoreFlagStore implements FlagStore {
       const action: AuditEntry["action"] =
         d.action === "experiment_update"
           ? "experiment_update"
-          : d.enabled
-            ? "resume_generation"
-            : "pause_generation";
+          : d.action === "undo"
+            ? "undo"
+            : d.enabled
+              ? "resume_generation"
+              : "pause_generation";
       return {
+        id: doc.id,
         action,
         enabled: typeof d.enabled === "boolean" ? d.enabled : undefined,
         detail: typeof d.detail === "string" ? d.detail : undefined,
         at: String(d.at ?? ""),
         note: typeof d.note === "string" ? d.note : undefined,
+        actor: typeof d.actor === "string" ? d.actor : undefined,
+        target: typeof d.target === "string" ? (d.target as AuditTarget) : undefined,
+        // `before` may legitimately be null (nothing was set), so only absence means "unknown".
+        ...("before" in d ? { before: d.before as AuditSnapshot } : {}),
+        ...("after" in d ? { after: d.after as AuditSnapshot } : {}),
+        undoes: typeof d.undoes === "string" ? d.undoes : undefined,
       } satisfies AuditEntry;
     });
   }
+}
+
+/** One line for the audit log, e.g. "paused generation for 1 hour (until 13:05 UTC)". */
+export function describeGenerationChange(change: GenerationChange): string {
+  const verb = change.enabled ? "resumed generation" : "paused generation";
+  const prefix = change.undoes ? `undo: ${verb}` : verb;
+  if (!change.enabled && change.until) {
+    return `${prefix} until ${change.until.slice(11, 16)} UTC`;
+  }
+  return prefix;
 }
 
 /**

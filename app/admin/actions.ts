@@ -6,12 +6,15 @@ import {
   ADMIN_COOKIE,
   ADMIN_SESSION_MAX_AGE_SECONDS,
   adminSessionValue,
-  hasAdminSession,
-  verifyAdminToken,
+  authenticateToken,
+  getAdminSession,
+  isAdminConfigured,
 } from "@/lib/admin-auth";
+import { checkReason, typedConfirmationMatches } from "@/lib/admin-changes";
+import { can, experimentPermission, type AdminUser } from "@/lib/admin-users";
 import { isFirebaseConfigured } from "@/lib/firebase-admin";
-import { setGenerationEnabled } from "@/lib/guardrails/flags";
 import { clientIpFromHeaders } from "@/lib/guardrails/client-ip";
+import { setGeneration, pauseUntil, type GenerationSnapshot } from "@/lib/guardrails/flags";
 import {
   FirestoreCounterStore,
   FirestoreExperimentStore,
@@ -22,8 +25,9 @@ import {
   getLoginLimitConfig,
   recordLoginFailure,
 } from "@/lib/guardrails/login-limit";
-import { hashIp } from "@/lib/observability/run-tracker";
-import { EXPERIMENTS, isExperimentKey } from "@/lib/experiments/definitions";
+import { planUndo } from "@/lib/guardrails/undo";
+import { validateSetting, type ExperimentSetting } from "@/lib/experiments/config";
+import { EXPERIMENTS, isExperimentKey, type ExperimentKey } from "@/lib/experiments/definitions";
 import { updateExperiment } from "@/lib/experiments/store";
 import { parseBacklogInput } from "@/lib/feedback/rice";
 import {
@@ -32,6 +36,7 @@ import {
   updateTriage,
   type TriageStatus,
 } from "@/lib/feedback/store";
+import { hashIp } from "@/lib/observability/run-tracker";
 
 /**
  * Brake on repeated wrong tokens from one network (see lib/guardrails/login-limit.ts).
@@ -80,10 +85,9 @@ async function loginLimiter() {
 
 export async function loginAction(formData: FormData): Promise<void> {
   const submitted = String(formData.get("token") ?? "");
-  const session = adminSessionValue();
 
-  // No ADMIN_TOKEN: the console doesn't exist, so don't spend a database write on this.
-  if (!session) redirect("/admin/runs?error=1");
+  // No admin user configured: the console doesn't exist, so don't spend a database write on this.
+  if (!isAdminConfigured()) redirect("/admin/runs?error=1");
 
   const limiter = await loginLimiter();
 
@@ -92,10 +96,15 @@ export async function loginAction(formData: FormData): Promise<void> {
     redirect("/admin/runs?error=locked");
   }
 
-  if (!verifyAdminToken(submitted)) {
+  const user = authenticateToken(submitted);
+  const session = user ? adminSessionValue(user.name) : null;
+  if (!user || !session) {
     await limiter?.recordFailure();
     redirect("/admin/runs?error=1");
   }
+
+  // Who signed in is a fact worth keeping in the log (the token is never logged).
+  console.log(JSON.stringify({ event: "admin_login", actor: user.name, role: user.role }));
 
   const store = await cookies();
   store.set(ADMIN_COOKIE, session, {
@@ -109,24 +118,49 @@ export async function loginAction(formData: FormData): Promise<void> {
 }
 
 /**
- * Pause or resume generation for everyone (the kill switch). Every change is written to the
- * audit log by the flag store.
+ * Server actions are public POST endpoints: every one authenticates here, not only in the page,
+ * and then checks the signed-in person's ROLE. The role comes from configuration on every call.
+ */
+async function requireSession(): Promise<AdminUser> {
+  const session = await getAdminSession();
+  if (!session) redirect("/admin/runs");
+  return session;
+}
+
+/**
+ * Pause or resume generation for everyone (the kill switch). Every change is audited with who
+ * made it, why, and the state before and after.
+ *
+ *  - pausing needs the operator role, an explicit confirmation and a reason; it may be timed
+ *  - resuming needs the operator role only: the safe direction should be easy
  */
 export async function setGenerationAction(formData: FormData): Promise<void> {
-  // Server actions are public POST endpoints: authenticate here, not only in the page.
-  if (!(await hasAdminSession())) redirect("/admin/runs");
+  const session = await requireSession();
 
   const enable = formData.get("enable") === "true";
-  const confirmed = formData.get("confirm") === "on";
-  const note = String(formData.get("note") ?? "").trim().slice(0, 200);
+  if (!can(session.role, enable ? "resume" : "pause")) redirect("/admin/runs?controls=forbidden");
 
   // Pausing takes the product offline for everyone, so it needs an explicit confirmation.
-  if (!enable && !confirmed) redirect("/admin/runs?controls=confirm");
+  if (!enable && formData.get("confirm") !== "on") redirect("/admin/runs?controls=confirm");
+
+  const reason = checkReason(formData.get("note"), !enable);
+  if (!reason.ok) redirect("/admin/runs?controls=reason");
+
+  const now = new Date();
+  const until: { ok: true; until?: string } | { ok: false } = enable
+    ? { ok: true }
+    : pauseUntil(formData.get("duration"), now);
+  if (!until.ok) redirect("/admin/runs?controls=duration");
+
   if (!isFirebaseConfigured()) redirect("/admin/runs?controls=nofirebase");
 
   let failed = false;
   try {
-    await setGenerationEnabled(new FirestoreFlagStore(), enable, note);
+    await setGeneration(
+      new FirestoreFlagStore(),
+      { enabled: enable, note: reason.reason, until: until.until, actor: session.name },
+      now
+    );
   } catch {
     failed = true;
   }
@@ -134,34 +168,91 @@ export async function setGenerationAction(formData: FormData): Promise<void> {
   redirect(failed ? "/admin/runs?controls=error" : "/admin/runs");
 }
 
-/**
- * Change an experiment's treatment share and parameters. Audited. Raising the share above 50 %
- * needs an explicit confirmation, because it sends most users to an arm that isn't proven yet.
- */
-export async function updateExperimentAction(formData: FormData): Promise<void> {
-  if (!(await hasAdminSession())) redirect("/admin/runs");
+type ExperimentForm = {
+  key: ExperimentKey;
+  percent: string;
+  params: Record<string, string>;
+  note: unknown;
+};
 
+/** Read and shape the allocation form; unknown experiment keys are refused. */
+function readExperimentForm(formData: FormData): ExperimentForm {
   const key = String(formData.get("key") ?? "");
   if (!isExperimentKey(key)) redirect("/admin/experiments?notice=unknown");
 
-  const percent = String(formData.get("treatmentPercent") ?? "");
   const params: Record<string, string> = {};
   for (const spec of EXPERIMENTS[key].params) {
     params[spec.name] = String(formData.get(`param_${spec.name}`) ?? "");
   }
+  return {
+    key,
+    percent: String(formData.get("treatmentPercent") ?? ""),
+    params,
+    note: formData.get("note"),
+  };
+}
 
-  if (Number(percent) > 50 && formData.get("confirm") !== "on") {
+/** Validate the form, check the role for THIS share, and require a reason unless it is a stop. */
+function checkExperimentChange(session: AdminUser, form: ExperimentForm) {
+  const checked = validateSetting(form.key, {
+    treatmentPercent: form.percent,
+    params: form.params,
+    note: form.note,
+  });
+  if (!checked.ok) {
+    redirect(`/admin/experiments?notice=invalid&msg=${encodeURIComponent(checked.error.slice(0, 200))}`);
+  }
+  const percent = checked.value.treatmentPercent;
+
+  if (!can(session.role, experimentPermission(percent))) redirect("/admin/experiments?notice=forbidden");
+
+  // Starting or moving an experiment needs a reason; stopping it (the safe direction) doesn't.
+  const reason = checkReason(form.note, percent > 0);
+  if (!reason.ok) redirect("/admin/experiments?notice=reason");
+
+  return { percent, reason: reason.reason };
+}
+
+/**
+ * Step 1 of changing an experiment: validate, check the role, and show the person what the change
+ * will do (/admin/experiments?review=…). Nothing is saved here.
+ */
+export async function reviewExperimentAction(formData: FormData): Promise<void> {
+  const session = await requireSession();
+  const form = readExperimentForm(formData);
+  const { percent, reason } = checkExperimentChange(session, form);
+
+  const query = new URLSearchParams({ review: form.key, percent: String(percent) });
+  if (reason) query.set("note", reason);
+  for (const [name, value] of Object.entries(form.params)) {
+    if (value !== "") query.set(`p_${name}`, value);
+  }
+  redirect(`/admin/experiments?${query.toString()}`);
+}
+
+/**
+ * Step 2: apply the change. Audited with who, why, before and after. Above 50 % it needs the owner
+ * role and the experiment's key typed in full, because it sends most users to an unproven arm.
+ * Everything is re-checked here: the review page is a courtesy, not a gate.
+ */
+export async function updateExperimentAction(formData: FormData): Promise<void> {
+  const session = await requireSession();
+  const form = readExperimentForm(formData);
+  const { percent } = checkExperimentChange(session, form);
+
+  if (percent > 50 && !typedConfirmationMatches(formData.get("confirmText"), form.key)) {
     redirect("/admin/experiments?notice=confirm");
   }
   if (!isFirebaseConfigured()) redirect("/admin/experiments?notice=nofirebase");
 
   let outcome: { ok: true } | { ok: false; error: string };
   try {
-    outcome = await updateExperiment(new FirestoreExperimentStore(), key, {
-      treatmentPercent: percent,
-      params,
-      note: formData.get("note"),
-    });
+    outcome = await updateExperiment(
+      new FirestoreExperimentStore(),
+      form.key,
+      { treatmentPercent: form.percent, params: form.params, note: form.note },
+      { actor: session.name }
+    );
   } catch {
     outcome = { ok: false, error: "The change could not be saved. Nothing was changed." };
   }
@@ -175,16 +266,105 @@ export async function updateExperimentAction(formData: FormData): Promise<void> 
   redirect("/admin/experiments?notice=saved");
 }
 
+/**
+ * Reverse the latest change to the kill switch or to one experiment (see lib/guardrails/undo.ts
+ * for what may be undone). The undo is itself an audited change by whoever clicked, and needs the
+ * same role as making that change by hand.
+ */
+export async function undoChangeAction(formData: FormData): Promise<void> {
+  const session = await requireSession();
+
+  const onExperiments = String(formData.get("returnTo") ?? "").startsWith("/admin/experiments");
+  const back = onExperiments ? "/admin/experiments" : "/admin/runs";
+  const param = onExperiments ? "notice" : "controls";
+  function go(code: string, message?: string): never {
+    return redirect(
+      `${back}?${param}=${code}${message ? `&msg=${encodeURIComponent(message.slice(0, 200))}` : ""}`
+    );
+  }
+
+  if (!can(session.role, "undo")) go("forbidden");
+  if (!isFirebaseConfigured()) go("nofirebase");
+
+  const flags = new FirestoreFlagStore();
+  const experiments = new FirestoreExperimentStore();
+  const now = new Date();
+
+  let plan: ReturnType<typeof planUndo> | null = null;
+  try {
+    const [audit, generation, config] = await Promise.all([
+      flags.recentAudit(50),
+      flags.readGenerationFlag(),
+      experiments.read(),
+    ]);
+    plan = planUndo(String(formData.get("id") ?? ""), audit, { generation, experiments: config });
+  } catch {
+    plan = null;
+  }
+  if (!plan) go("error");
+  if (!plan.ok) go("undo_unavailable", plan.reason);
+
+  const note = `Undo of: ${plan.entry.detail ?? plan.entry.action}`.slice(0, 200);
+  let failed = false;
+  let forbidden = false;
+
+  try {
+    if (plan.target === "generation") {
+      const restore = plan.restore as GenerationSnapshot | null;
+      const enabled = restore ? restore.enabled : true;
+      if (!can(session.role, enabled ? "resume" : "pause")) {
+        forbidden = true;
+      } else {
+        await setGeneration(
+          flags,
+          {
+            enabled,
+            note,
+            ...(!enabled && restore?.until ? { until: restore.until } : {}),
+            actor: session.name,
+            undoes: plan.entry.id,
+          },
+          now
+        );
+      }
+    } else {
+      const restore = plan.restore as ExperimentSetting | null;
+      const percent = restore?.treatmentPercent ?? 0;
+      if (!can(session.role, experimentPermission(percent))) {
+        forbidden = true;
+      } else {
+        const outcome = await updateExperiment(
+          experiments,
+          plan.target,
+          { treatmentPercent: percent, params: restore?.params ?? {}, note },
+          { actor: session.name, undoes: plan.entry.id },
+          now
+        );
+        failed = !outcome.ok;
+      }
+    }
+  } catch {
+    failed = true;
+  }
+
+  // redirect() works by throwing, so it must stay outside the try block.
+  if (forbidden) go("forbidden");
+  go(failed ? "error" : "undone");
+}
+
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Set a feedback item's triage status, theme and linked backlog item. */
+/** Set a feedback item's triage status, theme and linked backlog item. Operators and owners. */
 export async function triageFeedbackAction(formData: FormData): Promise<void> {
-  if (!(await hasAdminSession())) redirect("/admin/runs");
+  const session = await requireSession();
 
   // Only ever send the user back into the feedback page.
   const back = String(formData.get("returnTo") ?? "");
   const returnTo = back.startsWith("/admin/feedback") ? back : "/admin/feedback";
+  const joiner = returnTo.includes("?") ? "&" : "?";
+
+  if (!can(session.role, "triage")) redirect(`${returnTo}${joiner}notice=forbidden`);
 
   const id = String(formData.get("id") ?? "");
   const status = TRIAGE_STATUSES.find((s) => s === formData.get("status")) as
@@ -202,12 +382,13 @@ export async function triageFeedbackAction(formData: FormData): Promise<void> {
   const backlogId = UUID_RE.test(backlogRaw) ? backlogRaw : null;
 
   const result = await updateTriage(id, { status, theme, backlogId });
-  redirect(result.error ? `${returnTo}${returnTo.includes("?") ? "&" : "?"}notice=error` : returnTo);
+  redirect(result.error ? `${returnTo}${joiner}notice=error` : returnTo);
 }
 
-/** Create or update a backlog item; RICE is computed by the database from the inputs. */
+/** Create or update a backlog item; RICE is computed by the database from the inputs. Operators and owners. */
 export async function saveBacklogItemAction(formData: FormData): Promise<void> {
-  if (!(await hasAdminSession())) redirect("/admin/runs");
+  const session = await requireSession();
+  if (!can(session.role, "triage")) redirect("/admin/backlog?notice=forbidden");
 
   const parsed = parseBacklogInput(Object.fromEntries(formData.entries()));
   if (!parsed.ok) {

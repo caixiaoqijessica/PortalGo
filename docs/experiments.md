@@ -14,7 +14,7 @@ Everything here is **off by default**: with no configuration, every user sees to
 | Independent | Each experiment is bucketed separately, so arms don't line up across experiments |
 | Server-verified | The server assigns arms and re-checks them; a client can't claim one |
 | Fails safe | Any config problem (read error, invalid setting) means *control for everyone* |
-| Audited | Every change is written to the audit log with before → after, and a note |
+| Audited | Every change is written to the audit log with who made it, before → after, and the reason; the latest can be undone |
 | Kill switches | **Stop** button (per experiment) and `EXPERIMENTS_DISABLED=true` (all) |
 
 Who is bucketed: the **email hash** for pipeline experiments (stable across devices), the
@@ -103,8 +103,11 @@ Decision:          ship / iterate / drop, decided at <date or sample size> — n
 | 4. Decide | 50 % | until the planned sample | Compare against the pre-written decision rule |
 | 5. Ship | 100 % | — | Make the treatment the default **in code**, then remove the experiment |
 
-**Rollback:** press *Stop experiment* (everyone back to control within about 10 seconds) or set
-`EXPERIMENTS_DISABLED=true` and redeploy. Moving above 50 % needs an explicit confirmation.
+**Rollback:** press *Stop experiment* (everyone back to control within about 10 seconds), press **Undo**
+on the last change under *Recent changes*, or set `EXPERIMENTS_DISABLED=true` and redeploy.
+
+**Who and how:** an operator can set up to 50 %; above that needs an owner, who must type the experiment's name
+in full. Every change needs a reason (stopping doesn't), and is shown on a *Review* screen first.
 
 Pitfalls to avoid: don't stop at the first "significant" reading (peeking inflates false positives);
 don't change the allocation mid-test and compare across the change; don't read many metrics and pick

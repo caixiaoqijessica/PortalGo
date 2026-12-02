@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { hasAdminSession, isAdminConfigured } from "@/lib/admin-auth";
+import { getAdminSession, isAdminConfigured } from "@/lib/admin-auth";
 
 const LINKS = [
   { href: "/admin/runs", label: "Runs & controls" },
@@ -14,7 +14,8 @@ const LINKS = [
 export default async function AdminLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const signedIn = isAdminConfigured() && (await hasAdminSession());
+  const session = isAdminConfigured() ? await getAdminSession() : null;
+  const signedIn = session !== null;
 
   return (
     <>
@@ -32,6 +33,11 @@ export default async function AdminLayout({
               {l.label}
             </Link>
           ))}
+          {session && (
+            <span className="ml-auto self-center text-xs text-violet-700">
+              Signed in as <strong>{session.name}</strong> ({session.role})
+            </span>
+          )}
         </nav>
       )}
       {children}

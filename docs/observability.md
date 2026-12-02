@@ -31,8 +31,9 @@ console       queries)           (browser events)
 2. **Set env vars** (see `.env.local.example`):
    - `SUPABASE_SERVICE_ROLE_KEY` — server only, never `NEXT_PUBLIC_`.
    - `RUN_LOG_HASH_SALT` — any long random string; pseudonymises emails and IPs.
-   - `ADMIN_TOKEN` — at least 16 characters. Unset or shorter = console, deep health check and
-     the debug endpoint are all disabled (secure by default).
+   - `ADMIN_USERS` and/or `ADMIN_TOKEN` — who may use the console ([users and roles](#admin-users-and-roles)).
+     `ADMIN_TOKEN` (at least 16 characters) still works and signs in as the owner `admin`. With neither set,
+     the console, the deep health check and the debug endpoint are all disabled (secure by default).
    - Optional guardrail knobs (below).
    - Optional alerting ([Alerts](#alerts-from-thresholds-to-a-message)): `ALERT_WEBHOOK_URL` (an https
      chat webhook), `ALERT_CONSOLE_URL` (your site's public URL, for the link in messages) and
@@ -87,10 +88,20 @@ Rules worth knowing:
 ### Kill switch in the console
 
 `/admin/runs` → **Controls**: shows running/paused and why, runs started today vs the budget, the
-configured limits, and a pause/resume button. Pausing needs an explicit confirmation tick; every
-change is written to the `admin_audit` collection and shown under "Recent changes". If it was
-paused with the environment variable, the console says so and can't override it. The console
-action re-checks the admin session itself, because server actions are public endpoints.
+configured limits, and a pause/resume button.
+
+- **Pausing** needs the operator role, the confirmation tick and **a reason** (3+ characters). It can be
+  **timed** (15 minutes, 1, 4 or 24 hours) so a forgotten pause can't become permanent; the default is
+  "until I resume it". A timed pause ends by itself: the flag is judged against the clock every time it is
+  read, so it works even while nothing else is happening, and the console says "ended by itself at 12:05 UTC".
+- **Resuming** needs the operator role only and no reason: the safe direction should be easy.
+- Every change is written to `admin_audit` with **who** made it, **why**, and the state **before and after**,
+  and shown under "Recent changes".
+- **Undo** appears on a change when it can be reversed safely ([rules](#undo)).
+- If it was paused with the `GENERATION_ENABLED` environment variable, the console says so and can't override
+  it, and no timer can lift it.
+- Every action re-checks the signed-in person's session AND role itself, because server actions are
+  public endpoints.
 
 ## Reliability: timeouts, retries and the degradation ladder
 
@@ -254,7 +265,7 @@ to a chat webhook when something changes.
    ignored. The URL is a secret: it is never logged, returned or put in an error message.
 2. Set `ALERT_CONSOLE_URL` to your site's public address so messages link to `/admin/runs`.
 3. Call `GET` or `POST /api/alerts/check` every 5-15 minutes with
-   `Authorization: Bearer <ADMIN_TOKEN or CRON_SECRET>`. Disabled (404) until one of them is set.
+   `Authorization: Bearer <an operator or owner token, or CRON_SECRET>`. Disabled (404) until one is set.
    Any scheduler works:
    - **Vercel Cron:** a `crons` entry in `vercel.json` with `"path": "/api/alerts/check"`, plus a
      `CRON_SECRET` env var (Vercel sends it as the bearer token itself). Check your plan's cron limits:
@@ -339,7 +350,7 @@ button yet, so no share event.
   production failure a plain "is it up" check would miss.
 - Only booleans are exposed, never values.
 
-`GET /api/health?deep=1` with `Authorization: Bearer <ADMIN_TOKEN>` also pings Firestore and the
+`GET /api/health?deep=1` with `Authorization: Bearer <any admin user's token>` also pings Firestore and the
 run-log table (4 s timeout each) and returns per-check latency. Use it for synthetic checks.
 
 ### Uptime monitor (manual step: needs an account)
@@ -362,13 +373,72 @@ vs demo). At the very top is the **status banner**: "All clear", or the alerts t
 with their numbers (the same rules as the scheduled alert check), or "Can't confirm all clear" when a
 data source couldn't be read. **Find by reference** looks up a run a user quoted.
 
-Security model:
-- Disabled (404) unless `ADMIN_TOKEN` is set to ≥ 16 characters.
-- Sign-in compares the token in constant time and stores only an HMAC-derived value in an
-  `httpOnly`, `SameSite=Strict`, `/admin`-scoped cookie (8 h). The token never reaches the browser.
+### Admin users and roles
+
+One shared token meant everyone was the same person: the audit log couldn't say who changed what, and a
+read-only colleague could pause production. Each person now has their own token and a role.
+
+```
+ADMIN_USERS="alice:owner:<token>,bob:operator:<token>,carol:viewer:<token>"
+```
+
+Entries are separated by commas or new lines. A name is lower-case letters, digits, `_` or `-` (up to 32); a
+token is at least 16 characters and must be unique (`openssl rand -hex 24`); the role is `viewer`, `operator`
+or `owner`. A malformed entry is **ignored and listed to owners on the Controls panel**, never with its token,
+so a typo can't quietly create a weak account. `ADMIN_TOKEN` keeps working as the owner `admin`.
+
+| | Viewer | Operator | Owner |
+|---|:-:|:-:|:-:|
+| View runs, experiments, feedback, economics, decisions | ✔ | ✔ | ✔ |
+| Triage feedback, edit the backlog | | ✔ | ✔ |
+| Pause / resume generation, and undo | | ✔ | ✔ |
+| Experiment share up to 50 % (and stop) | | ✔ | ✔ |
+| Experiment share **above 50 %** | | | ✔ |
+| Deep health check (Bearer) | ✔ | ✔ | ✔ |
+| Alert check, debug extract (Bearer) | | ✔ | ✔ |
+
+How it holds up:
+- The session cookie is `name.signature`, where the signature is keyed by **that user's token**. Editing the
+  name, borrowing another user's signature or inventing a user all fail.
+- **The role is never read from the cookie.** It is looked up from configuration on every request, so
+  demoting someone takes effect on their next click, and removing a user or rotating their token signs
+  them out everywhere.
+- A viewer sees the pages without the forms; the server refuses the action anyway.
+- Every sign-in is logged with the user's name and role (never the token).
+
+### Changing things safely
+
+- **A reason is required** to pause, and to start or change an experiment; it is optional to resume or stop.
+  Rule of thumb: the dangerous direction needs a sentence, the safe direction doesn't.
+- **Experiment changes take two steps.** *Review change* validates and then shows what the change does in plain
+  words (who is affected, what is reversible, the old → new settings, warnings such as a step much bigger than
+  the suggested ramp). Only *Apply change* saves. The server re-checks everything on apply, so skipping the
+  review screen doesn't skip any rule.
+- **Above 50 %** the owner role is required and the experiment's name must be typed in full. A checkbox is
+  too easy to tick without reading.
+
+### Undo
+
+*Recent changes* shows an **Undo** button on a change only when it is safe. Undo is deliberately narrow,
+because a careless undo is itself a misoperation:
+
+- only the **latest** change to each target (the kill switch, or one experiment): history is unwound in order;
+- only while the current value is **still what that change set**. If another admin, or a hand edit in the
+  database, touched it since, undoing would overwrite something nobody chose to, so it is refused;
+- an **undo can't be undone** (make the change again), so the log reads as a straight line;
+- changes made before undo existed have no recorded "before", so they can't be undone.
+
+Applying an undo is an ordinary audited change by whoever clicked, linked to the original, and it needs the same
+role as making that change by hand: an operator can't undo their way to an experiment above 50 %.
+
+### Security model
+- Disabled (404) unless at least one admin user is configured.
+- Sign-in compares the token in constant time against every user (no early exit) and stores only an
+  HMAC-derived value in an `httpOnly`, `SameSite=Strict`, `/admin`-scoped cookie (8 h). The token never
+  reaches the browser.
 - Reads use the service-role key on the server; email hashes are never selected.
 - `/api/debug/extract` (runs yt-dlp, ffmpeg and paid vision calls) returns 404 in production unless
-  called with `Authorization: Bearer <ADMIN_TOKEN>`; local development stays open.
+  called with an operator or owner token as `Authorization: Bearer <token>`; local development stays open.
 - **Sign-in lockout:** after 5 wrong tokens from one network within 15 minutes
   (`ADMIN_LOGIN_MAX_FAILURES`, `ADMIN_LOGIN_WINDOW_MINUTES`), further attempts from it are refused
   **without looking at the token**, so guesses learn nothing, even a correct one. Networks are counted
@@ -400,7 +470,8 @@ Security model:
 5. Compare `app_version` before/after a deploy to decide on rollback.
 
 **"Costs are spiking"**
-1. Pause generation from the console (one click, audited), then investigate.
+1. Pause generation from the console (confirmation and a reason; consider a timed pause), then investigate.
+   Pressed the wrong thing? **Undo** is on the change under *Recent changes*.
 2. Query 8 (who is being refused) and 8b (budget burn); query 5 for cost per run.
 3. Lower `DAILY_RUN_BUDGET` / `DAILY_RUNS_PER_USER` / `HOURLY_RUNS_PER_IP` and redeploy.
 

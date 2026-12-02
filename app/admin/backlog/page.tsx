@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { requireAdminPage } from "@/lib/admin-page";
+import { can } from "@/lib/admin-users";
 import {
   BACKLOG_STATUSES,
   CONFIDENCE_SCALE,
@@ -20,6 +21,7 @@ const NOTICES: Record<string, string> = {
   saved: "Saved.",
   error: "That change could not be saved.",
   invalid: "That change wasn't saved.",
+  forbidden: "Your role can't edit the backlog (operators and owners can).",
 };
 
 function first(value: string | string[] | undefined): string | undefined {
@@ -83,7 +85,8 @@ export default async function BacklogPage({
   searchParams: SearchParams;
 }) {
   const params = await searchParams;
-  await requireAdminPage();
+  const session = await requireAdminPage();
+  const canEdit = can(session.role, "triage");
 
   const [{ items, error }, linked] = await Promise.all([
     listBacklog(),
@@ -127,10 +130,16 @@ export default async function BacklogPage({
           </p>
         )}
 
-        <section className="glass-card-strong rounded-2xl p-4 space-y-3" aria-labelledby="add-item">
-          <h2 id="add-item" className="text-sm font-bold text-violet-900">Add an item</h2>
-          <ItemForm />
-        </section>
+        {canEdit ? (
+          <section className="glass-card-strong rounded-2xl p-4 space-y-3" aria-labelledby="add-item">
+            <h2 id="add-item" className="text-sm font-bold text-violet-900">Add an item</h2>
+            <ItemForm />
+          </section>
+        ) : (
+          <p className="rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 text-sm text-violet-900">
+            Read-only: your role ({session.role}) can&apos;t edit the backlog.
+          </p>
+        )}
 
         <div className="space-y-3">
           {items.map((item) => (
@@ -146,9 +155,11 @@ export default async function BacklogPage({
                   {Math.round(item.confidence * 100)}% · E {item.effort}w · {evidence.get(item.id) ?? 0} feedback
                 </span>
               </summary>
-              <div className="mt-3">
-                <ItemForm item={item} />
-              </div>
+              {canEdit && (
+                <div className="mt-3">
+                  <ItemForm item={item} />
+                </div>
+              )}
             </details>
           ))}
           {items.length === 0 && !error && (

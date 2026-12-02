@@ -6,6 +6,20 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Named admin users with roles.** `ADMIN_USERS="alice:owner:<token>,bob:operator:<token>,carol:viewer:<token>"`.
+  Viewers read, operators pause / triage / ramp experiments up to 50 %, owners can do everything including
+  above 50 %. Sessions are signed per user and the role is looked up on every request, so demotion takes effect
+  at once and removing a user signs them out. `ADMIN_TOKEN` still works, as the owner `admin`.
+- **Safer changes in the console.** A reason is required to pause and to start or change an experiment
+  (optional to resume or stop). Experiment changes are two steps: *Review change* shows what it will do in plain
+  words, then *Apply change*. Above 50 % the owner role and the experiment's name, typed in full, are required.
+- **Timed pauses.** Pause for 15 minutes, 1, 4 or 24 hours; it resumes by itself. The environment kill switch
+  can never be expired from the console.
+- **Undo.** The latest change to the kill switch or to an experiment can be reversed in one click, if nothing
+  changed it since; an undo can't be undone; it is itself audited and needs the same role as the change.
+- **A fuller audit trail.** Every change records who made it, why, and the state before and after.
+- 83 more tests (410 in total): users and permissions, the review text, undo rules, expiry, and the real
+  server actions driven as an owner, operator and viewer.
 - **Run reference on every error.** Failed and refused runs show `(Reference: 1a2b3c4d)`, the front of the
   run's id. Every pipeline stream also starts with a `started` line carrying it, so a dropped connection
   still has one. `/admin/runs` has *Find by reference* and a *Ref* column. No migration needed.
@@ -38,6 +52,10 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 
 ### Changed
 - Requires Node 22 or newer (`.nvmrc`, `engines`).
+- **Everyone signs in again once:** the admin session cookie now carries a user name and is signed with that
+  user's token. The confirmation checkbox above 50 % is replaced by typing the experiment's name.
+- Bearer tokens follow roles: any user's token works for the deep health check; the alert check and the debug
+  endpoint need an operator or owner.
 - The client-IP and health-status logic now live in one place each (`lib/guardrails/client-ip.ts`,
   `lib/observability/health-status.ts`) instead of being copied into three routes.
 

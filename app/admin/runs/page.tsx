@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { isAdminConfigured, hasAdminSession } from "@/lib/admin-auth";
+import { adminUserProblems, getAdminSession, isAdminConfigured } from "@/lib/admin-auth";
+import { can, type Role } from "@/lib/admin-users";
 import { listRuns, type RunQuery, type RunRow } from "@/lib/observability/run-store";
 import { summarizeRuns } from "@/lib/observability/stats";
 import { parseRunReference, runReference } from "@/lib/observability/run-ref";
@@ -12,14 +13,18 @@ import {
   type GuardrailConfig,
 } from "@/lib/guardrails/config";
 import {
+  PAUSE_OPTIONS,
   getGenerationState,
   type AuditEntry,
   type GenerationState,
 } from "@/lib/guardrails/flags";
 import {
   FirestoreCounterStore,
+  FirestoreExperimentStore,
   FirestoreFlagStore,
 } from "@/lib/guardrails/firestore-stores";
+import { planUndo } from "@/lib/guardrails/undo";
+import { AuditList } from "../_components/AuditList";
 import { getLoginLimitConfig } from "@/lib/guardrails/login-limit";
 import { runsStartedToday } from "@/lib/guardrails/limits";
 import { loginAction, logoutAction, setGenerationAction } from "../actions";
@@ -66,23 +71,32 @@ type ControlsData = {
   cfg: GuardrailConfig;
   state?: GenerationState;
   audit?: AuditEntry[];
+  /** Ids of audit entries that can be undone right now by the signed-in role. */
+  undoable?: string[];
   usedToday?: number;
   error?: string;
 };
 
-async function loadControls(): Promise<ControlsData> {
+async function loadControls(role: Role): Promise<ControlsData> {
   const cfg = getGuardrailConfig();
   if (!isFirebaseConfigured()) {
     return { cfg, error: "Firebase is not configured, so limits and the kill switch are unavailable." };
   }
   try {
     const flags = new FirestoreFlagStore();
-    const [state, audit, usedToday] = await Promise.all([
+    const [state, audit, usedToday, generation, experiments] = await Promise.all([
       getGenerationState(flags, cfg),
-      flags.recentAudit(5),
+      flags.recentAudit(8),
       runsStartedToday(new FirestoreCounterStore()),
+      flags.readGenerationFlag(),
+      new FirestoreExperimentStore().read(),
     ]);
-    return { cfg, state, audit, usedToday };
+    const undoable = can(role, "undo")
+      ? audit.flatMap((e) =>
+          e.id && planUndo(e.id, audit, { generation, experiments }).ok ? [e.id] : []
+        )
+      : [];
+    return { cfg, state, audit, undoable, usedToday };
   } catch (err) {
     return {
       cfg,
@@ -171,13 +185,30 @@ function StatusBanner({ status }: { status: AlertStatus | null }) {
 
 const CONTROL_NOTICES: Record<string, string> = {
   confirm: "Tick the confirmation box to pause generation.",
+  reason: "Pausing needs a reason (at least 3 characters). It is saved in the audit log for whoever reads it later.",
+  duration: "That pause length isn't one of the options.",
+  forbidden: "Your role isn't allowed to make that change.",
+  undone: "Undone. The reversal is in the audit log.",
+  undo_unavailable: "That change can't be undone:",
   nofirebase: "Firebase is not configured on the server.",
   error: "The change could not be saved. Nothing was changed.",
 };
 
-function Controls({ data, notice }: { data: ControlsData; notice?: string }) {
+function Controls({
+  data,
+  notice,
+  role,
+  problems,
+}: {
+  data: ControlsData;
+  notice?: string;
+  role: Role;
+  /** Ignored ADMIN_USERS entries; shown to owners only. */
+  problems: string[];
+}) {
   const { cfg, state } = data;
   const paused = state ? !state.enabled : false;
+  const mayChange = can(role, paused ? "resume" : "pause");
 
   return (
     <section className="glass-card rounded-xl p-4 space-y-3" aria-labelledby="controls-heading">
@@ -191,7 +222,13 @@ function Controls({ data, notice }: { data: ControlsData; notice?: string }) {
               paused ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800"
             }`}
           >
-            {paused ? `Generation paused (${state.source})` : "Generation running"}
+            {paused
+              ? `Generation paused (${state.source})${
+                  state.source === "flag" && state.until
+                    ? ` until ${state.until.slice(11, 16)} UTC, then resumes by itself`
+                    : ""
+                }`
+              : "Generation running"}
           </span>
         )}
         {data.usedToday != null && (
@@ -224,19 +261,45 @@ function Controls({ data, notice }: { data: ControlsData; notice?: string }) {
         </p>
       )}
 
-      {state && state.source !== "env" && (
+      {state && !paused && state.autoResumedAt && (
+        <p className="text-xs text-violet-700">
+          A timed pause ended by itself at {state.autoResumedAt.slice(11, 16)} UTC.
+        </p>
+      )}
+
+      {state && state.source !== "env" && mayChange && (
         <form action={setGenerationAction} className="space-y-2">
           <input type="hidden" name="enable" value={paused ? "true" : "false"} />
           {!paused && (
-            <label className="flex items-start gap-2 text-sm text-violet-900">
-              <input type="checkbox" name="confirm" className="mt-1" />
-              <span>I understand this stops all new generations for everyone until resumed.</span>
-            </label>
+            <>
+              <label className="flex items-start gap-2 text-sm text-violet-900">
+                <input type="checkbox" name="confirm" className="mt-1" />
+                <span>I understand this stops all new generations for everyone.</span>
+              </label>
+              <label className="block text-sm font-semibold text-violet-800">
+                Pause for
+                <select
+                  name="duration"
+                  defaultValue="manual"
+                  className="mt-1 block rounded-lg border border-violet-200 bg-white px-2 py-1 font-normal"
+                >
+                  {PAUSE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="block text-xs font-normal text-violet-600">
+                  A timed pause resumes by itself, so a forgotten pause can&apos;t become permanent.
+                </span>
+              </label>
+            </>
           )}
           <input
             name="note"
             maxLength={200}
-            placeholder="Reason (optional, saved in the audit log)"
+            required={!paused}
+            placeholder={paused ? "Reason (optional, saved in the audit log)" : "Reason (required, saved in the audit log)"}
             className="w-full rounded-lg border border-violet-200 bg-white px-3 py-1.5 text-sm"
           />
           <button
@@ -250,15 +313,26 @@ function Controls({ data, notice }: { data: ControlsData; notice?: string }) {
         </form>
       )}
 
+      {state && state.source !== "env" && !mayChange && (
+        <p className="rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 text-sm text-violet-900">
+          Read-only: your role ({role}) can&apos;t {paused ? "resume" : "pause"} generation.
+        </p>
+      )}
+
       {data.audit && data.audit.length > 0 && (
-        <div>
-          <h3 className="text-xs font-bold uppercase tracking-wide text-violet-700 mb-1">Recent changes</h3>
-          <ul className="space-y-0.5 text-xs text-violet-900">
-            {data.audit.map((a) => (
-              <li key={`${a.at}-${a.action}`} className="font-mono">
-                {a.at.replace("T", " ").slice(0, 19)}Z · {a.detail ?? a.action.replaceAll("_", " ")}
-                {a.note ? ` — ${a.note}` : ""}
-              </li>
+        <AuditList
+          entries={data.audit}
+          undoable={new Set(data.undoable ?? [])}
+          returnTo="/admin/runs"
+        />
+      )}
+
+      {role === "owner" && problems.length > 0 && (
+        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900" role="alert">
+          <p className="font-semibold">ADMIN_USERS has entries that were ignored:</p>
+          <ul className="list-disc pl-5">
+            {problems.map((p) => (
+              <li key={p}>{p}</li>
             ))}
           </ul>
         </div>
@@ -360,7 +434,8 @@ export default async function AdminRunsPage({
   // Secure by default: with no ADMIN_TOKEN the console does not exist.
   if (!isAdminConfigured()) notFound();
 
-  if (!(await hasAdminSession())) {
+  const session = await getAdminSession();
+  if (!session) {
     const loginError = first(params.error);
     return (
       <LoginForm
@@ -393,11 +468,14 @@ export default async function AdminRunsPage({
   };
   const [{ rows, error }, controls, alertStatus] = await Promise.all([
     listRuns(query),
-    loadControls(),
+    loadControls(session.role),
     loadStatus(),
   ]);
   const summary = summarizeRuns(rows);
-  const controlsNotice = CONTROL_NOTICES[first(params.controls) ?? ""];
+  const controlsCode = first(params.controls) ?? "";
+  const controlsNotice = CONTROL_NOTICES[controlsCode]
+    ? `${CONTROL_NOTICES[controlsCode]}${controlsCode === "undo_unavailable" ? ` ${first(params.msg) ?? ""}` : ""}`.trim()
+    : undefined;
 
   return (
     <main className="flex-1 pb-16">
@@ -419,7 +497,12 @@ export default async function AdminRunsPage({
 
         <StatusBanner status={alertStatus} />
 
-        <Controls data={controls} notice={controlsNotice} />
+        <Controls
+          data={controls}
+          notice={controlsNotice}
+          role={session.role}
+          problems={adminUserProblems()}
+        />
 
         <form method="get" className="glass-card rounded-xl p-4 flex flex-wrap items-end gap-3 text-sm">
           <label className="font-semibold text-violet-800">

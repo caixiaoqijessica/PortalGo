@@ -29,11 +29,11 @@ one person and still holds when there are four.
 | R2 | Stop generation in one action, and know it worked | Cost runaway and wrong data are time-sensitive | Built (audited pause, confirmation) |
 | R3 | Find out *why* a run failed without a debugger | Support and root cause | Built (status, failed stage, issue chain per run) |
 | R4 | Change an experiment's allocation safely and reversibly | Rollouts are the riskiest routine change | Built (validated, audited, hard stop, confirm above 50 %) |
-| R5 | Never let a mistake in the console cause an outage | The tool that fixes incidents must not cause them | Partly (see below) |
-| R6 | Know who changed what and when | Accountability and post-incident review | Partly: the audit log records what changed (from → to), when, and an optional note, but not *who*, because everyone shares one sign-in |
+| R5 | Never let a mistake in the console cause an outage | The tool that fixes incidents must not cause them | Built: roles, a required reason, a review step, typed confirmation above 50 %, timed pauses, undo, validated config (see below) |
+| R6 | Know who changed what and when | Accountability and post-incident review | Built: every change records who, why, from → to and when; the latest can be undone |
 | R7 | Turn feedback into prioritised work | Close the loop with users | Built (triage, RICE backlog) |
 | R8 | Make decisions from evidence, with the gate visible | Stops building accounts or payments on a hunch | Built (decision gates, unit economics) |
-| R9 | Different people can do different things | Least privilege | **Not built** (one token) |
+| R9 | Different people can do different things | Least privilege | Built: named users with viewer / operator / owner roles. Not built: SSO, or approvals by a second person |
 | R10 | Be told about a problem instead of having to look | Operators can't watch a page | Built, needs setup: a scheduled check posts to a chat webhook (start, reminder, resolved). The webhook and the scheduler are manual steps (`docs/observability.md`) |
 
 ## Information architecture
@@ -82,32 +82,33 @@ rate; the ramp is beside the arm-by-arm results.
 **Pausing** is deliberately one click plus a confirmation, because pausing takes the product offline for
 everyone. **Resuming** needs no confirmation, because the safe direction should be the easy one.
 
-## Wireframe 2: Changing an experiment (built, with a proposed preview step)
+## Wireframe 2: Changing an experiment (built: two steps)
 
 ```
- Experiment  email_gate            Status: RUNNING        [ Stop experiment ]
+ STEP 1  Experiment  email_gate            Status: RUNNING        [ Stop experiment ]
  ───────────────────────────────────────────────────────────────────────────────────────────
-  Allocation   [ 10 ] %   ← slider/number, validated 0-100
-  Arms         control 90 %   after_result 10 %
-  Primary      completion rate   control 84 % (n=210)  after_result 86 % (n=24)   ⚠ SRM: none
-  Guardrail    p95 latency       control 92 s          after_result 95 s
+  Treatment share (%)  [ 60 ]     Reason (required; saved in the audit log) [ ship to most users ]
+  [ Review change ]                    ← validates and checks your role; saves nothing
 
-  [ Review change ]        ── proposed: opens a diff, nothing is saved yet ──
- ┌ Review ────────────────────────────────────────────────────────────────────────────────┐
- │ email_gate allocation   10 % → 60 %                                                     │
- │ Effect: about 50 % more visitors will see "after result" (users now: ~25/day → ~150/day)│
- │ ⚠ Above 50 % sends most users to an arm that isn't proven. Planned sample: 400 runs/arm │
- │   (24 so far).                                                                          │
- │ Reason (required): [______________________________________]                            │
- │ Type the experiment name to confirm: [____________]                                     │
- │                                      [ Cancel ]  [ Apply change ]                       │
+ STEP 2  Review before applying
+ ┌─────────────────────────────────────────────────────────────────────────────────────────┐
+ │ Raise Email gate from 10% to 60%                                                        │
+ │  • Treatment grows from 10% to 60% of users.                                            │
+ │  • Raising the share only adds users to treatment. Nobody already in it is moved.       │
+ │  • Takes effect within about 10 seconds (settings are cached briefly).                  │
+ │ ⚠ That is a big step (+50 points). The suggested ramp is 0 → 10 → 25 → 50 → 100.        │
+ │ ⚠ This puts more than half of users in an arm that isn't proven yet. An owner must      │
+ │   apply it, and you must type "email_gate" to confirm.                                  │
+ │ Reason: ship to most users                                                              │
+ │ Type email_gate to confirm  [____________]      [ Apply change ]     Cancel             │
  └─────────────────────────────────────────────────────────────────────────────────────────┘
+   (an operator sees "Your role can't apply a share above 50 %" instead of the button)
 ```
 
-Today the change applies from the form, with a checkbox confirmation above 50 %. The preview adds the two
-things people get wrong under pressure: seeing the *effect* of the number they typed, and a written reason.
-(The results block above is simplified: the real page shows runs, completed, clean, p50 / p95, average places
-and the "was it accurate" rate for each arm.)
+The review shows the *consequence* of the number that was typed, in plain words, before anything is saved.
+It is a courtesy, not a gate: **Apply re-checks every rule on the server**, so skipping the screen skips
+nothing. The experiment's results table (arms, completion, latency, sample size, sample-ratio check) is
+above these forms on the real page.
 
 ## How it prevents misoperation
 
@@ -115,36 +116,42 @@ The principle: **make the safe action easy, the dangerous action deliberate, and
 
 | Control | Where it applies | Status |
 | --- | --- | --- |
-| **Confirmation for high-blast-radius actions** | Pausing generation; any allocation above 50 % | Built |
+| **Confirmation for high-blast-radius actions** | Pausing generation (a tick); any allocation above 50 % (the owner role, and the experiment's name typed in full) | Built |
 | **Validation on write and on read** | Experiment config is validated when saved *and* when loaded, so a bad value can't take effect | Built |
 | **Hard floor the console can't override** | `GENERATION_ENABLED=false` in the environment beats the console flag | Built |
 | **Safe direction is easy** | Resume and Stop-experiment need no confirmation | Built |
-| **Audit trail** | Every change records what, from → to, when and an optional note; shown as "Recent changes" | Built, but with no "who" (one shared identity) |
+| **Audit trail** | Every change records who, what, from → to, when and why, plus the state before and after; shown as "Recent changes" | Built |
 | **Ramps only add users** | Raising an allocation never moves existing users between arms | Built |
 | **Server-side decisions** | The experiment arm is verified on the server; the browser can't choose | Built |
-| **A required reason on every change** | An optional note is stored today; make it mandatory and show it in "Recent changes" | Proposed |
-| **Preview the effect before applying** | Wireframe 2 | Proposed |
-| **Changes that expire** | "Pause for 30 minutes", "budget +100 until midnight" revert themselves, so a forgotten emergency change can't become permanent | Proposed |
-| **Undo the last change** | One click to restore the previous value, itself audited | Proposed |
-| **Two-person approval** | Only for the two actions that can cost real money: raising the daily budget more than 2x, and ramping above 50 % | Proposed, for teams |
+| **A required reason** | Needed to pause and to start or change an experiment; optional to resume or stop (the safe direction). 3+ characters, saved in the log | Built |
+| **Preview the effect before applying** | Wireframe 2: *Review change*, then *Apply change* | Built (shows the effect in words, not traffic estimates) |
+| **Changes that expire** | "Pause for 15 minutes / 1 / 4 / 24 hours" resumes by itself, so a forgotten emergency pause can't become permanent | Built for pauses. Not built for budgets or experiment ramps |
+| **Undo the last change** | Only the latest change to a setting, only if nothing changed it since, never an undo; itself audited, same role needed as the change | Built |
+| **Two-person approval** | Only for the two actions that can cost real money: raising the daily budget more than 2x, and ramping above 50 % | Proposed, for teams (today the owner role stands in for it) |
 | **Login rate limit and lockout** | 5 wrong tokens from one network in 15 minutes locks that network out *without checking the token*; one network can't lock out another; fails open (logged) if the counter store is down | Built, for the sign-in form (Bearer endpoints aren't limited) |
 
-### Permissions (proposed)
+### Permissions (built)
 
-Three roles, so the person reading a dashboard can't change production:
+Three roles, so the person reading a dashboard can't change production. Configured with `ADMIN_USERS`
+(`name:role:token`); see `docs/observability.md#admin-users-and-roles`.
 
 | Action | Viewer | Operator | Owner |
 | --- | :-: | :-: | :-: |
-| View runs, experiments, feedback, economics | ✔ | ✔ | ✔ |
+| View runs, experiments, feedback, economics, decisions | ✔ | ✔ | ✔ |
 | Triage feedback, edit backlog | | ✔ | ✔ |
-| Pause / resume generation | | ✔ | ✔ |
-| Change experiment allocation ≤ 50 % | | ✔ | ✔ |
-| Allocation > 50 %, change budget or quotas | | | ✔ |
-| Manage who has which role | | | ✔ |
+| Pause / resume generation, undo a change | | ✔ | ✔ |
+| Change experiment allocation ≤ 50 % (and stop) | | ✔ | ✔ |
+| Allocation > 50 % | | | ✔ |
+| Change budget or quotas | | | ✔ (an environment variable, not a console action) |
+| Manage who has which role | | | ✔ (also an environment variable) |
 
-Implementation sketch: replace the shared token with per-person sign-in (SSO if the host organisation has it),
-store the role in the session, check it in each server action, and add the person to the audit record (it has
-no "who" today). The environment-variable kill switch stays as a break-glass control outside the role system.
+Design choices worth defending:
+- **The role is looked up from configuration on every request, never read from the cookie.** Demoting someone
+  takes effect on their next click. Removing a user or rotating their token signs them out everywhere.
+- **Each user's session is signed with their own token**, so a cookie can't be edited to claim another name.
+- **Roles are managed outside the console** (environment variables). That is deliberate: the tool that grants
+  power shouldn't be changeable by a compromised session. The cost is a redeploy to add a person.
+- **Not built:** SSO, a login history page, approvals by a second person, and per-person alert routing.
 
 ## Success metrics
 
@@ -154,7 +161,8 @@ need small additions, marked.
 | Metric | Why it matters | Source |
 | --- | --- | --- |
 | Time from alert to pause or rollback | The point of the whole console | Audit log timestamp vs. the time of the alert message (alert messages now exist once the check is scheduled). |
-| Console-caused incidents (a change that made things worse) | The tool must not be the hazard | Audit log + post-incident review |
+| Console-caused incidents (a change that made things worse) | The tool must not be the hazard | Audit log (who, why, before and after) + post-incident review |
+| Undo rate (undos ÷ changes) | A high rate means people are making mistakes the review step doesn't catch | Audit log: entries with `action = undo` |
 | Feedback queue age (oldest untriaged item) | Are we listening? | SQL below |
 | Share of feedback that reached the backlog | Is feedback turning into work? | SQL below |
 | Time to triage an item | Responsiveness | *Needs a `triaged_at` column on `feedback_events`* |
@@ -178,14 +186,14 @@ where type <> 'export_outcome' and created_at > now() - interval '90 days';
 
 ## Next, in order
 
-Done since this document was first written: the **status banner** (R1), **alert routing** (R10), the
-**sign-in lockout**, and a **run reference** on every user-facing error, found with *Find by reference* on the
-runs page. What remains, ordered by how much risk each removes per unit of work:
+Built so far: the status banner, alert routing, sign-in lockout, run references, **named users with roles, a
+required reason, a review step, typed confirmation above 50 %, timed pauses, and undo**. What remains, ordered
+by how much risk each removes per unit of work:
 
-1. **A required reason on every change** and the **review step** for allocations (R5).
-2. **Expiring changes and undo** (R5).
-3. **Roles and per-person sign-in** (R9), when there is more than one person.
-4. **Rate limits on Bearer-authenticated endpoints** (deep health, alert check, debug), which the form's
+1. **Rate limits on Bearer-authenticated endpoints** (deep health, alert check, debug), which the form's
    lockout doesn't cover.
+2. **Expiring changes beyond pauses** (a temporary budget raise or ramp that reverts itself).
+3. **Per-person SSO and a sign-in history page**, when the team outgrows environment-variable users.
+4. **A second approver** for the two money-spending changes, when there is a second person to approve.
 
 Ordered by how much risk each removes per unit of work, not by how interesting it is to build.

@@ -22,6 +22,28 @@ class FakeDb {
   collection(name) {
     return {
       doc: (id) => new DocRef(this, `${name}/${id ?? `auto${++this.auto}`}`),
+      // collection().orderBy(field, dir).limit(n).get(): enough for the audit log. Ties keep
+      // insertion order (later first when descending), like a stable index would.
+      orderBy: (field, dir = "asc") => ({
+        limit: (n) => ({
+          get: async () => {
+            if (this.failGets) throw new Error("firestore read failed");
+            const rows = this.find(`${name}/`).map(([path, value], index) => ({ path, value, index }));
+            rows.sort((x, y) => {
+              const a = String(x.value[field] ?? ""), b = String(y.value[field] ?? "");
+              const byField = a < b ? -1 : a > b ? 1 : 0;
+              const order = byField !== 0 ? byField : x.index - y.index;
+              return dir === "desc" ? -order : order;
+            });
+            return {
+              docs: rows.slice(0, n).map((r) => ({
+                id: r.path.slice(name.length + 1),
+                data: () => structuredClone(r.value),
+              })),
+            };
+          },
+        }),
+      }),
       where: (field, op, value) => ({
         count: () => ({
           get: async () => ({

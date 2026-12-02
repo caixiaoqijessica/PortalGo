@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { requireAdminPage } from "@/lib/admin-page";
+import { can } from "@/lib/admin-users";
 import {
   RATING_REASON_LABELS,
   WRONG_PLACE_REASON_LABELS,
@@ -62,7 +63,8 @@ export default async function FeedbackPage({
   searchParams: SearchParams;
 }) {
   const params = await searchParams;
-  await requireAdminPage();
+  const session = await requireAdminPage();
+  const canTriage = can(session.role, "triage");
 
   const days = WINDOWS.find((d) => String(d) === first(params.days)) ?? 30;
   const type = TYPES.find((t) => t === first(params.type));
@@ -99,6 +101,16 @@ export default async function FeedbackPage({
           </p>
         </div>
 
+        {first(params.notice) === "forbidden" && (
+          <p role="alert" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
+            Your role can&apos;t triage feedback (operators and owners can).
+          </p>
+        )}
+        {!canTriage && (
+          <p className="rounded-xl bg-violet-50 border border-violet-200 p-3 text-sm text-violet-900">
+            Read-only: your role ({session.role}) can read feedback but not triage it.
+          </p>
+        )}
         {first(params.notice) === "error" && (
           <p role="alert" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
             That change could not be saved.
@@ -205,6 +217,7 @@ export default async function FeedbackPage({
                   <td className="px-3 py-2">{detail(r)}</td>
                   <td className="px-3 py-2 max-w-[24rem] whitespace-pre-wrap break-words">{r.comment ?? ""}</td>
                   <td className="px-3 py-2">
+                    {canTriage ? (
                     <form action={triageFeedbackAction} className="flex flex-wrap items-center gap-2">
                       <input type="hidden" name="id" value={r.id} />
                       <input type="hidden" name="returnTo" value={returnTo} />
@@ -218,6 +231,9 @@ export default async function FeedbackPage({
                       </select>
                       <button type="submit" className="btn-secondary rounded-lg px-3 py-1 text-xs font-semibold">Save</button>
                     </form>
+                    ) : (
+                      <span className="text-xs text-violet-700">{r.status}{r.theme ? ` · ${r.theme}` : ""}</span>
+                    )}
                   </td>
                 </tr>
               ))}

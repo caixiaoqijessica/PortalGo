@@ -80,12 +80,12 @@ const { test } = require("node:test");
   });
   await test("storage failure -> error notice and NOTHING changed", async () => {
     db.failBatch = true; const before = JSON.stringify([...db.docs.entries()]);
-    const r = await run(actions.setGenerationAction, form({ enable: "false", confirm: "on" })); db.failBatch = false;
+    const r = await run(actions.setGenerationAction, form({ enable: "false", confirm: "on", note: "incident" })); db.failBatch = false;
     assert.equal(r.redirect, "/admin/runs?controls=error"); assert.equal(JSON.stringify([...db.docs.entries()]), before);
   });
   await test("missing Firebase config -> clear notice", async () => {
     const keep = process.env.FIREBASE_PROJECT_ID; delete process.env.FIREBASE_PROJECT_ID;
-    const r = await run(actions.setGenerationAction, form({ enable: "false", confirm: "on" })); process.env.FIREBASE_PROJECT_ID = keep;
+    const r = await run(actions.setGenerationAction, form({ enable: "false", confirm: "on", note: "incident" })); process.env.FIREBASE_PROJECT_ID = keep;
     assert.equal(r.redirect, "/admin/runs?controls=nofirebase");
   });
   await test("logout clears the session cookie", async () => {

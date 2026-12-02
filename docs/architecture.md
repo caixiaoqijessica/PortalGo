@@ -130,8 +130,8 @@ platforms solve at scale; the left column is what exists today.
 | Metrics and alarms | Run tracker, `generation_runs`, SQL, a status banner and a scheduled alert check that posts to a chat webhook | Metrics and alarms (CloudWatch or equivalent), SLOs with burn-rate alerts |
 | Tracing a request | One run record with stage timings and an issue chain | Distributed tracing (X-Ray, OpenTelemetry) across API, queue and workers |
 | Buffer bursts, retry safely | Not built: the proposed design | Message queue with visibility timeout, redrive and a dead-letter queue (SQS) |
-| Secrets and access | Env vars; admin token compared in constant time; service-role key server-only | Secrets manager, role-based access, short-lived credentials, audit trail |
-| Guard against operator error | Confirmation to pause or exceed 50 %, validated config, audit log | Approvals and change windows for production config; permission boundaries |
+| Secrets and access | Env vars; per-person admin tokens with viewer / operator / owner roles, compared in constant time; service-role key server-only | Secrets manager, role-based access, short-lived credentials, audit trail |
+| Guard against operator error | Roles; a required reason; a review step; typed confirmation and the owner role above 50 %; timed pauses; undo; validated config; an audit log with who, why, before and after | Approvals and change windows for production config; permission boundaries |
 | Safe database change | Additive migrations applied before code | Migration tooling with expand/contract and rollback plans |
 
 ### What this tells a product owner

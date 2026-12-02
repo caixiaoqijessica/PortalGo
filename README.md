@@ -72,7 +72,8 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Google Analytics 4 measurement ID (e.g. `G-ZZVJ9PXLP8`) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional, **server only**: writes/reads the `generation_runs` run log |
 | `RUN_LOG_HASH_SALT` | Optional: salt for hashing emails in the run log |
-| `ADMIN_TOKEN` | Optional (≥ 16 chars): enables `/admin/runs`, `/api/health?deep=1` and `/api/debug/extract` in production; unset = disabled |
+| `ADMIN_USERS` | Optional: named admin users with roles, `name:role:token` separated by commas (roles: viewer, operator, owner); see `docs/observability.md` |
+| `ADMIN_TOKEN` | Optional (≥ 16 chars): one shared owner token (signs in as `admin`); with `ADMIN_USERS` unset too, the console and `/api/health?deep=1` are disabled |
 | `ALERT_WEBHOOK_URL` | Optional: https chat webhook that receives alert messages (see `docs/observability.md`) |
 | `ALERT_CONSOLE_URL` | Optional: your public site URL, for the console link in alert messages |
 | `CRON_SECRET` | Optional (≥ 16 chars): lets a scheduler call `/api/alerts/check` without the admin token |

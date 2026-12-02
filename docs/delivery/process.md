@@ -120,4 +120,4 @@ is busy, not effective.
 | CI on every PR and push to `main` | Branch-protection rule in GitHub |
 | Dependabot PRs weekly (majors of Next.js excluded on purpose) | Vercel project, env vars, preview settings |
 | Preview deployment per PR (once Vercel is connected) | Uptime monitor on `/api/health` ([steps](../observability.md#uptime-monitor-manual-step-needs-an-account)) |
-| Kill switch, quotas, audit log, status banner and alert evaluation in the product | Scheduling the alert check and creating the chat webhook (the check and thresholds exist) |
+| Kill switch, quotas, audit log, status banner and alert evaluation in the product | Scheduling the alert check, creating the chat webhook, and issuing each person's admin token (the check, thresholds and roles exist) |

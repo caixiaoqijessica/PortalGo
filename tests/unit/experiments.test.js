@@ -106,7 +106,7 @@ const UUID2 = "223e4567-e89b-42d3-a456-426614174000";
 
   const mem = (initial = {}) => ({ data: initial, reads: 0, writes: [], failRead: false,
     async read() { this.reads++; if (this.failRead) throw new Error("down"); return this.data; },
-    async write(key, setting, previous, now) { this.writes.push({ key, setting, previous, now }); this.data = { ...this.data, [key]: setting }; } });
+    async write(key, setting, previous, now, meta) { this.writes.push({ key, setting, previous, now, meta }); this.data = { ...this.data, [key]: setting }; } });
   await test("cached for 10 s, then re-read; read failure -> no experiments (control for all)", async () => {
     S.resetExperimentCache(); const st = mem({ email_gate: { treatmentPercent: 10, params: {} } });
     await S.getExperimentConfig(st, 1000); await S.getExperimentConfig(st, 5000); assert.equal(st.reads, 1);
@@ -117,10 +117,11 @@ const UUID2 = "223e4567-e89b-42d3-a456-426614174000";
   await test("updateExperiment validates, passes the previous value, and busts the cache", async () => {
     S.resetExperimentCache(); const st = mem({ email_gate: { treatmentPercent: 10, params: {} } });
     await S.getExperimentConfig(st, 1000);
-    const bad = await S.updateExperiment(st, "email_gate", { treatmentPercent: 250 });
+    const bad = await S.updateExperiment(st, "email_gate", { treatmentPercent: 250 }, { actor: "alice" });
     assert.equal(bad.ok, false); assert.equal(st.writes.length, 0, "invalid change writes nothing");
-    const good = await S.updateExperiment(st, "email_gate", { treatmentPercent: 25, note: "ramp" }, new Date("2026-12-03T00:00:00Z"));
+    const good = await S.updateExperiment(st, "email_gate", { treatmentPercent: 25, note: "ramp" }, { actor: "alice", undoes: "audit-1" }, new Date("2026-12-03T00:00:00Z"));
     assert.equal(good.ok, true); assert.equal(st.writes[0].previous.treatmentPercent, 10); assert.equal(st.writes[0].setting.updatedAt, "2026-12-03T00:00:00.000Z");
+    assert.deepEqual(st.writes[0].meta, { actor: "alice", undoes: "audit-1" }, "who made the change (and what it reverses) reaches the store");
     assert.equal((await S.getExperimentConfig(st, 1500)).email_gate.treatmentPercent, 25, "visible immediately");
     S.resetExperimentCache();
   });

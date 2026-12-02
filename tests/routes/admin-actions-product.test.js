@@ -58,10 +58,14 @@ const { test } = require("node:test");
     assert.match(await t({ key: "vision_sampling", treatmentPercent: "10", param_intervalSec: "99", param_maxFrames: "10" }), /whole number/);
     assert.equal(cfgDoc(), undefined); assert.equal(audit().length, 0);
   });
-  await test("more than 50 % needs the confirmation tick", async () => {
-    let r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "51" })); assert.equal(r.redirect, "/admin/experiments?notice=confirm"); assert.equal(cfgDoc(), undefined);
-    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "50" })); assert.equal(r.redirect, "/admin/experiments?notice=saved", "50 is fine without the tick");
-    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "100", confirm: "on" })); assert.equal(r.redirect, "/admin/experiments?notice=saved");
+  await test("every change needs a reason; more than 50 % also needs the experiment's name typed in full", async () => {
+    let r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "10" })); assert.equal(r.redirect, "/admin/experiments?notice=reason"); assert.equal(cfgDoc(), undefined);
+    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "10", note: "  ab  " })); assert.equal(r.redirect, "/admin/experiments?notice=reason", "too short to be a reason");
+    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "51", note: "ramp" })); assert.equal(r.redirect, "/admin/experiments?notice=confirm"); assert.equal(cfgDoc(), undefined);
+    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "51", note: "ramp", confirmText: "yes" })); assert.equal(r.redirect, "/admin/experiments?notice=confirm", "ticking or typing something else is not enough");
+    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "51", note: "ramp", confirm: "on" })); assert.equal(r.redirect, "/admin/experiments?notice=confirm", "the old checkbox no longer counts");
+    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "50", note: "ramp" })); assert.equal(r.redirect, "/admin/experiments?notice=saved", "50 needs no typed confirmation");
+    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "100", note: "ship it", confirmText: "email_gate" })); assert.equal(r.redirect, "/admin/experiments?notice=saved");
   });
   await test("success writes ONLY that experiment's setting, plus an audit entry with before -> after and the note", async () => {
     db.docs.clear(); expStore.resetExperimentCache();
@@ -71,7 +75,7 @@ const { test } = require("node:test");
     assert.equal(cfgDoc().extraction_model.treatmentPercent, 10); assert.deepEqual(cfgDoc().extraction_model.params, { model: "glm-test" }); assert.equal(cfgDoc().extraction_model.note.length, 200); assert.ok(cfgDoc().extraction_model.updatedAt);
     assert.equal(cfgDoc().vision_sampling.treatmentPercent, 5, "the other experiment is untouched");
     const a = audit().find((x) => x.detail && x.detail.startsWith("extraction_model")); assert.equal(a.action, "experiment_update"); assert.equal(a.detail, "extraction_model: 0% → 10%"); assert.ok(a.at);
-    await run(actions.updateExperimentAction, form({ key: "extraction_model", treatmentPercent: "25", param_model: "glm-test" }));
+    await run(actions.updateExperimentAction, form({ key: "extraction_model", treatmentPercent: "25", param_model: "glm-test", note: "ramp" }));
     assert.ok(audit().some((x) => x.detail === "extraction_model: 10% → 25%"), "previous value is taken from storage");
   });
   await test("stop (0 %) keeps the parameters and is audited", async () => {
@@ -81,10 +85,10 @@ const { test } = require("node:test");
   });
   await test("storage failure -> error notice and nothing changed; missing Firebase -> clear notice", async () => {
     const before = JSON.stringify([...db.docs.entries()]); db.failBatch = true;
-    let r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "20" })); db.failBatch = false;
+    let r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "20", note: "ramp" })); db.failBatch = false;
     assert.match(r.redirect, /notice=invalid&msg=The%20change%20could%20not%20be%20saved/); assert.equal(JSON.stringify([...db.docs.entries()]), before);
     const keep = process.env.FIREBASE_PROJECT_ID; delete process.env.FIREBASE_PROJECT_ID;
-    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "20" })); process.env.FIREBASE_PROJECT_ID = keep;
+    r = await run(actions.updateExperimentAction, form({ key: "email_gate", treatmentPercent: "20", note: "ramp" })); process.env.FIREBASE_PROJECT_ID = keep;
     assert.equal(r.redirect, "/admin/experiments?notice=nofirebase");
   });
 

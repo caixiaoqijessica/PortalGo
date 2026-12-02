@@ -130,7 +130,7 @@ const T0 = new Date("2026-12-02T10:30:00Z");
   const flagStore = (flag, opts = {}) => ({
     reads: 0, writes: [],
     async readGenerationFlag() { this.reads++; if (opts.fail) throw new Error("boom"); return flag.current; },
-    async writeGenerationFlag(enabled, note, now) { this.writes.push({ enabled, note, now }); flag.current = { enabled, note, updatedAt: now.toISOString() }; },
+    async writeGenerationFlag(change, now) { this.writes.push({ ...change, now }); flag.current = { enabled: change.enabled, note: change.note, until: change.until, updatedAt: now.toISOString() }; },
     async recentAudit() { return []; },
   });
   await test("env off wins and never reads the store", async () => {
@@ -159,13 +159,13 @@ const T0 = new Date("2026-12-02T10:30:00Z");
     const s = await F.getGenerationState(flagStore({ current: null }, { fail: true }), { generationEnabledByEnv: true });
     assert.deepEqual(s, { enabled: true, source: null });
   });
-  await test("setGenerationEnabled writes the flag (with trimmed note) and busts the cache", async () => {
+  await test("setGeneration writes the flag (trimmed note, actor) and busts the cache", async () => {
     F.resetFlagCache(); const flag = { current: { enabled: true } }; const st = flagStore(flag); const c = { generationEnabledByEnv: true };
     assert.equal((await F.getGenerationState(st, c, 1000)).enabled, true);
-    await F.setGenerationEnabled(st, false, "  incident  ", new Date("2026-12-02T10:00:00Z"));
-    assert.equal(st.writes[0].note, "incident"); assert.equal(st.writes[0].enabled, false);
+    await F.setGeneration(st, { enabled: false, note: "  incident  ", actor: "alice" }, new Date("2026-12-02T10:00:00Z"));
+    assert.equal(st.writes[0].note, "incident"); assert.equal(st.writes[0].enabled, false); assert.equal(st.writes[0].actor, "alice");
     assert.equal((await F.getGenerationState(st, c, 1500)).enabled, false, "visible immediately, not after 10 s");
-    await F.setGenerationEnabled(st, true, "   ");
+    await F.setGeneration(st, { enabled: true, note: "   ", actor: "alice" });
     assert.equal(st.writes[1].note, undefined);
     F.resetFlagCache();
   });

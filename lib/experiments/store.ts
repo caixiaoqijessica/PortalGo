@@ -8,14 +8,18 @@
 import { validateSetting, type ExperimentConfig, type ExperimentSetting, type SettingInput } from "./config";
 import type { ExperimentKey } from "./definitions";
 
+/** Who made a change and, for an undo, which audit entry it reverses. */
+export type ChangeMeta = { actor: string; undoes?: string };
+
 export interface ExperimentConfigStore {
   read(): Promise<ExperimentConfig>;
-  /** Persist the setting AND append an audit entry together. */
+  /** Persist the setting AND append an audit entry (who, before, after) together. */
   write(
     key: ExperimentKey,
     setting: ExperimentSetting,
     previous: ExperimentSetting | undefined,
-    now: Date
+    now: Date,
+    meta: ChangeMeta
   ): Promise<void>;
 }
 
@@ -47,6 +51,7 @@ export async function updateExperiment(
   store: ExperimentConfigStore,
   key: ExperimentKey,
   input: SettingInput,
+  meta: ChangeMeta,
   now: Date = new Date()
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const validated = validateSetting(key, input);
@@ -57,7 +62,8 @@ export async function updateExperiment(
     key,
     { ...validated.value, updatedAt: now.toISOString() },
     current[key],
-    now
+    now,
+    meta
   );
   resetExperimentCache();
   return { ok: true };

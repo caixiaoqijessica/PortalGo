@@ -51,7 +51,7 @@ function json(body: unknown, status: number): Response {
 export async function GET(request: Request) {
   const deep = new URL(request.url).searchParams.get("deep") === "1";
 
-  if (deep && !hasAdminBearer(request)) {
+  if (deep && !hasAdminBearer(request, "viewer")) {
     return json({ error: "unauthorized" }, 401);
   }
 

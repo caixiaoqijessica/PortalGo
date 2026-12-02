@@ -94,13 +94,14 @@ Pick the **smallest** action that stops the harm. Reverting is always allowed an
 | Symptom | Trigger | Action | Time |
 | --- | --- | --- | --- |
 | Bad deploy: errors up right after a release | Completion < 80 % (≥ 10 runs, 1 h), or a new error code in `/admin/runs` | Vercel → Deployments → promote the previous deployment, then revert the PR | Minutes |
-| Cost spike | Budget burn > 80 % before mid-day, or an unexplained cost per run | Pause generation in `/admin/runs` → Controls; lower `DAILY_RUN_BUDGET` | Seconds |
+| Cost spike | Budget burn > 80 % before mid-day, or an unexplained cost per run | Pause generation in `/admin/runs` → Controls (reason required; a timed pause resumes by itself); lower `DAILY_RUN_BUDGET` | Seconds |
 | Wrong places shown (trust problem) | Wrong-place reports clustering on one platform or video type | Revert if from a deploy; if from the model, set the `extraction_model` experiment back to control | Minutes |
 | Abuse or runaway client | One IP or visitor hitting limits repeatedly | Lower `HOURLY_RUNS_PER_IP`; keep the kill switch ready | Minutes |
 | A dependency is down (Google, AI provider) | Health check `degraded` or failures on one stage | Nothing to roll back: the [degradation ladder](../observability.md#reliability-timeouts-retries-and-the-degradation-ladder) keeps serving; pause only if results become wrong | n/a |
 | Bad experiment arm | SRM flagged, or guardrail metric worse than the stop condition | *Stop experiment* in `/admin/experiments`: everyone back to control in ~10 s | Seconds |
 
-The **kill switch has two layers on purpose**: the console flag (audited, instant, anyone with the token) and the
+The **kill switch has two layers on purpose**: the console flag (audited with who and why, instant, operators and
+owners; can be timed, and can be undone) and the
 `GENERATION_ENABLED` environment variable (needs a redeploy, and the console cannot override it). The second
 exists so that a person on the console can never turn back on something the owner deliberately turned off.
 
