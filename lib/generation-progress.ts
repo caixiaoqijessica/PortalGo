@@ -52,6 +52,11 @@ export function stepIndex(step: GenerationStepId): number {
 import type { Itinerary } from "./types";
 
 export type StreamLine =
+  /**
+   * First line of every pipeline stream: the run's reference. Sent before any work so that even
+   * if the connection drops mid-run the client can still show the user something to quote.
+   */
+  | { type: "started"; ref: string }
   | { type: "progress"; event: GenerationProgressEvent }
   | { type: "complete"; itinerary: Itinerary }
   | {
@@ -61,4 +66,6 @@ export type StreamLine =
       /** Stable taxonomy code (see lib/observability/error-codes.ts). */
       code?: string;
       retryable?: boolean;
+      /** Run reference (see lib/observability/run-ref.ts). */
+      ref?: string;
     };

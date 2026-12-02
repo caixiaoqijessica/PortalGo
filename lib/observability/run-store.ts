@@ -1,5 +1,6 @@
 /** Server-only. Persists run records and reads them back for the admin console. */
 import { getSupabaseAdmin } from "../supabase/admin";
+import { runIdRange } from "./run-ref";
 import type { RunRecord } from "./run-tracker";
 
 /** Fields safe to emit in plain logs: no email hash, no video URL. */
@@ -115,10 +116,14 @@ export async function listCostRates(): Promise<{
 
 export type RunQuery = {
   sinceDays: number;
+  /** When set, overrides sinceDays with a finer window (used by the alert check). */
+  sinceMinutes?: number;
   status?: RunRecord["status"];
   stage?: string;
   platform?: string;
   mode?: "live" | "mock";
+  /** Run reference a user quoted (see run-ref.ts). When set it is the only filter that applies. */
+  ref?: string;
   limit?: number;
 };
 
@@ -129,9 +134,10 @@ export async function listRuns(
   const supabase = getSupabaseAdmin();
   if (!supabase) return { rows: [], error: "Supabase is not configured." };
 
-  const since = new Date(
-    Date.now() - query.sinceDays * 24 * 60 * 60 * 1000
-  ).toISOString();
+  const windowMs = query.sinceMinutes
+    ? query.sinceMinutes * 60 * 1000
+    : query.sinceDays * 24 * 60 * 60 * 1000;
+  const since = new Date(Date.now() - windowMs).toISOString();
 
   let q = supabase
     .from("generation_runs")
@@ -142,10 +148,16 @@ export async function listRuns(
     .order("created_at", { ascending: false })
     .limit(query.limit ?? 500);
 
-  if (query.status) q = q.eq("status", query.status);
-  if (query.stage) q = q.eq("failure_stage", query.stage);
-  if (query.platform) q = q.eq("platform", query.platform);
-  if (query.mode) q = q.eq("mode", query.mode);
+  if (query.ref) {
+    // A reference is a UUID prefix: match it as a range over the primary key.
+    const { min, max } = runIdRange(query.ref);
+    q = q.gte("id", min).lte("id", max);
+  } else {
+    if (query.status) q = q.eq("status", query.status);
+    if (query.stage) q = q.eq("failure_stage", query.stage);
+    if (query.platform) q = q.eq("platform", query.platform);
+    if (query.mode) q = q.eq("mode", query.mode);
+  }
 
   const { data, error } = await q;
   if (error) return { rows: [], error: error.message };

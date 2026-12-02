@@ -3,7 +3,7 @@
  * handlers and server actions can run under plain Node with in-memory fakes:
  *
  *   next/server                -> { after, NextResponse }   (`after` callbacks are collected)
- *   next/headers               -> { cookies }               (backed by `cookieStore`, if given)
+ *   next/headers               -> { cookies, headers }      (`cookieStore`, and `requestHeaders`: a mutable Headers)
  *   next/navigation            -> { redirect }              (throws Redirect, like Next does)
  *   firebase-admin/*           -> the given FakeDb
  *   @supabase/supabase-js      -> the given fake Supabase
@@ -22,7 +22,7 @@ class Redirect extends Error {
   }
 }
 
-function installMocks({ db, supabase, afterTasks = [], cookieStore } = {}) {
+function installMocks({ db, supabase, afterTasks = [], cookieStore, requestHeaders = new Headers() } = {}) {
   const original = Module._load;
 
   Module._load = function load(request, parent, isMain) {
@@ -33,7 +33,7 @@ function installMocks({ db, supabase, afterTasks = [], cookieStore } = {}) {
       };
     }
     if (request === "next/headers") {
-      return { cookies: async () => cookieStore };
+      return { cookies: async () => cookieStore, headers: async () => requestHeaders };
     }
     if (request === "next/navigation") {
       return {
@@ -57,7 +57,7 @@ function installMocks({ db, supabase, afterTasks = [], cookieStore } = {}) {
     return original.call(this, request, parent, isMain);
   };
 
-  return { afterTasks, restore: () => (Module._load = original) };
+  return { afterTasks, requestHeaders, restore: () => (Module._load = original) };
 }
 
 /** Fake Firebase credentials so `isFirebaseConfigured()` is true (the SDK itself is mocked). */

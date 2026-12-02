@@ -264,6 +264,37 @@ const ok = (email, url, ip) => call({ videoUrl: url, email }, { ip });
     db.failGets = true; assert.equal((await getById(firstId)).status, 503); db.failGets = false;
   });
 
+  // Placed after the counter-sensitive tests above: these runs use their own users, videos and IPs.
+  await test("run reference: streams start with it, errors and refusals repeat it, and it is the run's id (so support can find the run)", async () => {
+    const REF = /^[0-9a-f]{8}$/;
+
+    // Refused before any work: plain JSON carries the reference.
+    flags.resetFlagCache(); db.docs.set("config/runtime", { generationEnabled: false });
+    const refused = await ok("ref1@example.com", yt("REFAAA1"), "41.1.1.1");
+    assert.equal(refused.status, 503); assert.match(refused.json.ref, REF);
+    assert.ok(refused.run.run_id.startsWith(refused.json.ref), "reference is the start of the logged run id");
+    db.docs.set("config/runtime", { generationEnabled: true }); flags.resetFlagCache();
+
+    // Fails inside the stream: the first line already carried the reference, the error repeats it.
+    zhipuMode = "500";
+    const failed = await ok("ref2@example.com", yt("REFAAA2"), "42.2.2.2");
+    zhipuMode = "ok";
+    assert.equal(failed.lines[0].type, "started"); assert.match(failed.lines[0].ref, REF);
+    assert.equal(last(failed).type, "error"); assert.equal(last(failed).ref, failed.lines[0].ref);
+    assert.ok(failed.run.run_id.startsWith(last(failed).ref));
+    assert.ok(!last(failed).message.includes(last(failed).ref), "the message itself stays clean; the client appends the reference");
+
+    // Succeeds: also announces the reference first (so a dropped connection still has one), none on the result line.
+    const good = await ok("ref3@example.com", yt("REFAAA3"), "43.3.3.3");
+    assert.equal(good.lines[0].type, "started"); assert.ok(good.run.run_id.startsWith(good.lines[0].ref));
+    assert.equal(last(good).type, "complete"); assert.equal(last(good).ref, undefined);
+    assert.notEqual(good.lines[0].ref, failed.lines[0].ref, "different runs, different references");
+
+    // A reference is only the front of the id: it says nothing about the person or the video.
+    const everything = JSON.stringify([refused.json, failed.lines, good.lines.filter((l) => l.type === "started")]);
+    assert.ok(!everything.includes("ref1@example.com") && !everything.includes("41.1.1.1"));
+  });
+
   await test("no raw email or IP in any run-log line", () => {
     const text = JSON.stringify(logs);
     for (const s of ["u1@example.com", "u2@example.com", "1.1.1.1", "12.12.12.12"]) assert.ok(!text.includes(s), s);

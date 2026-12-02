@@ -10,6 +10,7 @@ import { EMAIL_STORAGE_KEY } from "@/components/EmailGateInput";
 import { DEMO_DESTINATIONS, DEMO_VIDEO_URLS } from "@/lib/mock-data";
 import { saveItinerary } from "@/lib/itinerary-store";
 import { streamGenerate } from "@/lib/generate-stream-client";
+import { withReference } from "@/lib/observability/run-ref";
 import { isValidEmail, normalizeEmail } from "@/lib/email-utils";
 import {
   detectVideoPlatform,
@@ -99,7 +100,7 @@ export default function HomePage() {
         setLoading(false);
         setPendingUrl(null);
         setProgress(null);
-        setUrlError(result.message);
+        setUrlError(withReference(result.message, result.ref));
         return;
       }
 

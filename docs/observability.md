@@ -34,6 +34,11 @@ console       queries)           (browser events)
    - `ADMIN_TOKEN` — at least 16 characters. Unset or shorter = console, deep health check and
      the debug endpoint are all disabled (secure by default).
    - Optional guardrail knobs (below).
+   - Optional alerting ([Alerts](#alerts-from-thresholds-to-a-message)): `ALERT_WEBHOOK_URL` (an https
+     chat webhook), `ALERT_CONSOLE_URL` (your site's public URL, for the link in messages) and
+     `CRON_SECRET` (lets a scheduler call the check without holding the admin token).
+   - Optional sign-in lockout knobs (see [Admin console](#admin-console)): `ADMIN_LOGIN_MAX_FAILURES`
+     (default 5) and `ADMIN_LOGIN_WINDOW_MINUTES` (default 15).
 3. **Add Firestore TTL policies** (Firebase console → Firestore → TTL) on the `expireAt` field for the
    collections `usage_counters`, `result_cache` and `itineraries`. Until then old documents are
    simply ignored on read, not deleted.
@@ -195,6 +200,28 @@ only recorded.
 
 Client-side only (GA4, never stored server-side): `NETWORK_ERROR`, `STREAM_INTERRUPTED`.
 
+## Run references
+
+Every error a user sees ends with a short code, for example
+`We couldn't start your request just now. Please try again in a moment. (Reference: 1a2b3c4d)`.
+It is the first 8 characters of that run's id, so support can find the exact run without asking for an
+email or a screenshot.
+
+- **Where it appears:** the error message on the landing page; the `ref` field of a refusal (the plain
+  JSON answer for a paused, rate-limited or over-capacity request); the `ref` of an in-stream `error` line;
+  and a `{"type":"started","ref":…}` line that is the *first* thing every pipeline stream sends, so a
+  connection that drops mid-run still has a reference to show. Cache hits do no work and have none.
+- **Finding the run:** `/admin/runs` → **Find by reference** (paste the code or the whole message; it
+  ignores the other filters and looks back 30 days). The table also has a **Ref** column. Without
+  Supabase the same id is in the run's log line as `run_id`.
+- **Privacy:** it is only the front of a random id. It says nothing about the person, the video or the
+  system, and users can quote it freely.
+- **How it works:** the lookup is a range over the primary key (`id >= ref-0000-… and id <= ref-ffff-…`),
+  so there's no extra column or migration. 8 hex characters can collide in principle; the console lists
+  every match with its time, which is enough to pick the right one at this scale.
+- Older clients ignore the new `started` line, and an older server just omits `ref`, so the two can be
+  deployed in either order.
+
 ## Metrics and queries
 
 `supabase/queries/metrics.sql` holds the queries behind the product brief's metrics: completion and
@@ -215,7 +242,54 @@ queries exclude `rejected` runs.
 | p95 total latency | > 120 s | Approaching the soft deadline |
 | Health check | `status != ok` for 2 checks | Missing config or dependency down |
 
-Alert routing isn't wired yet; today these are checked in `/admin/runs` or SQL.
+### Alerts: from thresholds to a message
+
+These thresholds are evaluated by code (`lib/observability/alerts.ts`) in two places that always agree:
+the **status banner** at the top of `/admin/runs` (live, no setup), and a **scheduled check** that posts
+to a chat webhook when something changes.
+
+**Setup (manual: needs a webhook and a scheduler)**
+1. Create an incoming webhook in Slack (or any chat tool that accepts `{"text": …}`; Discord-style
+   `{"content": …}` is sent too). Set `ALERT_WEBHOOK_URL` to it. **https only**; anything else is
+   ignored. The URL is a secret: it is never logged, returned or put in an error message.
+2. Set `ALERT_CONSOLE_URL` to your site's public address so messages link to `/admin/runs`.
+3. Call `GET` or `POST /api/alerts/check` every 5-15 minutes with
+   `Authorization: Bearer <ADMIN_TOKEN or CRON_SECRET>`. Disabled (404) until one of them is set.
+   Any scheduler works:
+   - **Vercel Cron:** a `crons` entry in `vercel.json` with `"path": "/api/alerts/check"`, plus a
+     `CRON_SECRET` env var (Vercel sends it as the bearer token itself). Check your plan's cron limits:
+     free plans have limited frequency, in which case use one of the next two.
+   - **GitHub Actions:** a workflow on `schedule:` that runs
+     `curl --fail-with-body -sS -X POST -H "Authorization: Bearer $TOKEN" "$URL"` with both stored as
+     repository secrets. Scheduled runs can be delayed, and GitHub pauses them in a repository with no
+     activity for 60 days.
+   - **An uptime monitor** that can send a header, pointed at the same URL.
+4. Try it: `curl -sS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-domain>/api/alerts/check`
+   returns a report (`active`, `skipped`, `notified`, `resolved`, `webhook`, `warnings`). To see a message
+   without breaking anything, lower `DAILY_RUN_BUDGET` below today's count in a preview deployment.
+
+**What gets sent, and when**
+- One message when an alert **starts**, a **reminder every 6 hours** while it lasts, and one when it
+  **clears**. Calling the check twice in a row sends nothing the second time: what has been announced is
+  remembered in Firestore (`config/alerts`), so two schedulers can't double up.
+- The **health** alert waits for 2 consecutive bad checks (one failed ping is noise); the others fire on the
+  first. Rate alerts need at least 10 attempted live runs in the last hour, so one failure in two runs
+  isn't an incident. Demo runs are ignored, and so are requests a quota refused (that's the system
+  working).
+- Messages contain counts, error codes and percentages only: no emails, links or video URLs.
+
+**Failure policy (on purpose)**
+- If the **webhook fails**, nothing is marked as sent, so the next check tries again.
+- If a **data source can't be read** (run log, budget counter), the rules that need it are reported as
+  *not judged*, never as "all clear", and an alert that was open stays open instead of being announced
+  as resolved. The banner says "Can't confirm all clear".
+- If the **alert state can't be read or kept** (no Firebase, Firestore down), it does not send, because a
+  message every few minutes is worse than a late one. The warning says why.
+
+**Limits.** The check looks at the last hour, so a very quiet product (under 10 runs an hour) is not judged
+on rates; rely on the banner and on the health, budget and config alerts, which don't need volume. It
+alerts on what's measurable from the run log and counters, not on a site that is entirely down: pair it with
+an uptime monitor on `/api/health`. Thresholds are constants in `alerts.ts`; change them there.
 
 ## GA4 funnel events
 
@@ -284,7 +358,9 @@ and `/admin/decisions` and `/admin/economics` (see `docs/decisions/` and `docs/u
 `/admin/runs` (not linked anywhere): the **Controls** panel above, summary cards
 (attempted runs, completion, clean success, p50/p95, cache hits, refusals), top failures, refusals,
 fallbacks used, stage latency, and a filterable table (window, status, failed stage, platform, live
-vs demo).
+vs demo). At the very top is the **status banner**: "All clear", or the alerts that are active right now
+with their numbers (the same rules as the scheduled alert check), or "Can't confirm all clear" when a
+data source couldn't be read. **Find by reference** looks up a run a user quoted.
 
 Security model:
 - Disabled (404) unless `ADMIN_TOKEN` is set to ≥ 16 characters.
@@ -293,7 +369,14 @@ Security model:
 - Reads use the service-role key on the server; email hashes are never selected.
 - `/api/debug/extract` (runs yt-dlp, ffmpeg and paid vision calls) returns 404 in production unless
   called with `Authorization: Bearer <ADMIN_TOKEN>`; local development stays open.
-- Known limit: no login rate limiting yet. Use a long random token (`openssl rand -hex 24`).
+- **Sign-in lockout:** after 5 wrong tokens from one network within 15 minutes
+  (`ADMIN_LOGIN_MAX_FAILURES`, `ADMIN_LOGIN_WINDOW_MINUTES`), further attempts from it are refused
+  **without looking at the token**, so guesses learn nothing, even a correct one. Networks are counted
+  separately (an attacker can't lock the operator out from elsewhere); only a hash of the IP is stored
+  or logged. If Firestore is down the attempt is let through and logged, because failing closed would
+  lock the operator out during the very outage they are investigating; the token still protects the
+  console. Covers the sign-in form only: Bearer endpoints (deep health, the alert check, the debug
+  endpoint) aren't rate limited, so keep the token long (`openssl rand -hex 24`).
 
 ## Privacy and retention
 
@@ -306,7 +389,10 @@ Security model:
 ## Runbook
 
 **"It's not working"**
-1. `/api/health`: `unavailable` or `degraded`? Fix config first.
+0. A user quoted a reference like `(Reference: 1a2b3c4d)`? Paste it into `/admin/runs` → **Find by
+   reference** and go straight to step 4 with that run.
+1. `/api/health`: `unavailable` or `degraded`? Fix config first. The status banner on `/admin/runs` has
+   already told you which alerts are active.
 2. `/admin/runs` → Controls: is generation paused, or is the daily budget used up?
 3. Runs table → last 24 h → filter `failed`. Which stage and code dominate?
 4. Open one failed row: `issues` shows the root-cause chain (e.g. `vision · VIDEO_DOWNLOAD_FAILED`
@@ -320,8 +406,10 @@ Security model:
 
 ## Known gaps
 
-- Alerts aren't routed anywhere; Sentry isn't wired (needs an account and DSN).
-- No login rate limiting on the admin console.
+- Alert delivery needs a webhook and a scheduler that someone has to set up (see
+  [Alerts](#alerts-from-thresholds-to-a-message)); until then the banner is the only alerting. Sentry
+  isn't wired (needs an account and DSN).
+- The sign-in lockout covers the form, not Bearer-authenticated endpoints.
 - Limits are per email and per IP; an attacker with many emails and IPs is limited only by the
   global daily budget, which is the intended last line of defence.
 - The Places photo URLs embed the Places/Maps API key and are sent to browsers. Make sure that key

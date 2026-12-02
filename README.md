@@ -73,6 +73,10 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional, **server only**: writes/reads the `generation_runs` run log |
 | `RUN_LOG_HASH_SALT` | Optional: salt for hashing emails in the run log |
 | `ADMIN_TOKEN` | Optional (≥ 16 chars): enables `/admin/runs`, `/api/health?deep=1` and `/api/debug/extract` in production; unset = disabled |
+| `ALERT_WEBHOOK_URL` | Optional: https chat webhook that receives alert messages (see `docs/observability.md`) |
+| `ALERT_CONSOLE_URL` | Optional: your public site URL, for the console link in alert messages |
+| `CRON_SECRET` | Optional (≥ 16 chars): lets a scheduler call `/api/alerts/check` without the admin token |
+| `ADMIN_LOGIN_MAX_FAILURES` / `ADMIN_LOGIN_WINDOW_MINUTES` | Wrong admin tokens allowed per network per window before it is locked out (default 5 per 15 min) |
 | `GENERATION_ENABLED` | Hard kill switch: `false`/`0`/`off` stops all generation |
 | `DAILY_RUNS_PER_USER` | Runs one email may start per UTC day (default 10) |
 | `HOURLY_RUNS_PER_IP` | Runs one IP may start per UTC hour (default 30) |
@@ -125,7 +129,7 @@ Requires Node 22 or newer (`nvm use` reads `.nvmrc`).
 npm run dev         # local server
 npm run lint        # ESLint, zero warnings allowed
 npm run typecheck   # tsc --noEmit
-npm test            # compiles lib/ + API routes, runs ~240 tests with Node's built-in runner (no extra dependencies)
+npm test            # compiles lib/ + API routes, runs 300+ tests with Node's built-in runner (no extra dependencies)
 npm run eval        # golden-set accuracy check of place extraction (offline, free)
 npm run ci          # lint + typecheck + test + build: exactly what GitHub Actions runs on every pull request
 ```
@@ -177,6 +181,7 @@ app/
   api/generate/         # Places extraction API (records a run per request)
   api/leads/            # Email lead capture
   api/health/           # Health check
+  api/alerts/check/     # Scheduled alert evaluation: posts to a chat webhook when something changes
   api/itineraries/[id]/ # Saved lists for cross-device share links
   api/experiments/      # Browser-side experiment arm for a visitor
   api/feedback/         # Ratings, reports, suggestions, export outcomes, survey answers

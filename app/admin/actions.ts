@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   ADMIN_COOKIE,
@@ -11,10 +11,18 @@ import {
 } from "@/lib/admin-auth";
 import { isFirebaseConfigured } from "@/lib/firebase-admin";
 import { setGenerationEnabled } from "@/lib/guardrails/flags";
+import { clientIpFromHeaders } from "@/lib/guardrails/client-ip";
 import {
+  FirestoreCounterStore,
   FirestoreExperimentStore,
   FirestoreFlagStore,
 } from "@/lib/guardrails/firestore-stores";
+import {
+  checkLoginAllowed,
+  getLoginLimitConfig,
+  recordLoginFailure,
+} from "@/lib/guardrails/login-limit";
+import { hashIp } from "@/lib/observability/run-tracker";
 import { EXPERIMENTS, isExperimentKey } from "@/lib/experiments/definitions";
 import { updateExperiment } from "@/lib/experiments/store";
 import { parseBacklogInput } from "@/lib/feedback/rice";
@@ -25,11 +33,67 @@ import {
   type TriageStatus,
 } from "@/lib/feedback/store";
 
+/**
+ * Brake on repeated wrong tokens from one network (see lib/guardrails/login-limit.ts).
+ * Null when there is no Firestore (local development). If the counter store is down the attempt
+ * is let through and logged: failing closed would lock the operator out of the console during
+ * the very outage they are trying to look at, and the token still protects it.
+ */
+async function loginLimiter() {
+  if (!isFirebaseConfigured()) return null;
+
+  const ip = clientIpFromHeaders(await headers());
+  const ipHash = ip ? hashIp(ip) : null;
+  const cfg = getLoginLimitConfig();
+  const store = new FirestoreCounterStore();
+  const unavailable = (err: unknown) =>
+    console.warn(
+      JSON.stringify({
+        event: "admin_login_limit_unavailable",
+        message: err instanceof Error ? err.message : String(err),
+      })
+    );
+
+  return {
+    async allowed(): Promise<boolean> {
+      try {
+        const decision = await checkLoginAllowed(store, ipHash, cfg);
+        if (!decision.allowed) {
+          console.warn(JSON.stringify({ event: "admin_login_locked", ip_hash: ipHash }));
+        }
+        return decision.allowed;
+      } catch (err) {
+        unavailable(err);
+        return true;
+      }
+    },
+    async recordFailure(): Promise<void> {
+      console.warn(JSON.stringify({ event: "admin_login_failed", ip_hash: ipHash }));
+      try {
+        await recordLoginFailure(store, ipHash, cfg);
+      } catch (err) {
+        unavailable(err);
+      }
+    },
+  };
+}
+
 export async function loginAction(formData: FormData): Promise<void> {
   const submitted = String(formData.get("token") ?? "");
   const session = adminSessionValue();
 
-  if (!session || !verifyAdminToken(submitted)) {
+  // No ADMIN_TOKEN: the console doesn't exist, so don't spend a database write on this.
+  if (!session) redirect("/admin/runs?error=1");
+
+  const limiter = await loginLimiter();
+
+  // Locked out: refuse without even looking at the token, so guesses learn nothing.
+  if (limiter && !(await limiter.allowed())) {
+    redirect("/admin/runs?error=locked");
+  }
+
+  if (!verifyAdminToken(submitted)) {
+    await limiter?.recordFailure();
     redirect("/admin/runs?error=1");
   }
 

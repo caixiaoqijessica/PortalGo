@@ -6,11 +6,13 @@ import type { AuditEntry, FlagStore, GenerationFlag } from "./flags";
 import { validateSetting, type ExperimentConfig, type ExperimentSetting } from "../experiments/config";
 import { EXPERIMENT_KEYS, type ExperimentKey } from "../experiments/definitions";
 import type { ExperimentConfigStore } from "../experiments/store";
+import { sanitizeAlertState, type AlertState } from "../observability/alerts";
 
 const COUNTERS = "usage_counters";
 const CONFIG = "config";
 const RUNTIME_DOC = "runtime";
 const EXPERIMENTS_DOC = "experiments";
+const ALERTS_DOC = "alerts";
 const AUDIT = "admin_audit";
 
 /**
@@ -191,5 +193,23 @@ export class FirestoreFlagStore implements FlagStore {
         note: typeof d.note === "string" ? d.note : undefined,
       } satisfies AuditEntry;
     });
+  }
+}
+
+/**
+ * Alert de-duplication state in `config/alerts`: which alerts are active, since when, and when
+ * they were last announced. Replaced wholesale on every write so cleared alerts disappear.
+ */
+export class FirestoreAlertStateStore {
+  async read(): Promise<AlertState> {
+    const snap = await getFirestoreDb().collection(CONFIG).doc(ALERTS_DOC).get();
+    return sanitizeAlertState(snap.exists ? snap.data() : {});
+  }
+
+  async write(state: AlertState): Promise<void> {
+    await getFirestoreDb()
+      .collection(CONFIG)
+      .doc(ALERTS_DOC)
+      .set({ ...state, updatedAt: new Date().toISOString() });
   }
 }

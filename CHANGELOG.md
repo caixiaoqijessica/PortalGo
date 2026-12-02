@@ -6,6 +6,18 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Run reference on every error.** Failed and refused runs show `(Reference: 1a2b3c4d)`, the front of the
+  run's id. Every pipeline stream also starts with a `started` line carrying it, so a dropped connection
+  still has one. `/admin/runs` has *Find by reference* and a *Ref* column. No migration needed.
+- **Alerting.** The thresholds from `docs/observability.md` are now evaluated by code. A status banner on
+  `/admin/runs` shows what is wrong right now; `GET`/`POST /api/alerts/check` (admin token or `CRON_SECRET`)
+  posts to an https chat webhook when an alert starts, as a 6-hour reminder, and when it clears. It never
+  reports "all clear" for data it couldn't read, retries undelivered messages, and doesn't repeat itself.
+  Needs a webhook and a scheduler (manual setup, documented).
+- **Admin sign-in lockout.** 5 wrong tokens from one network in 15 minutes locks that network out without
+  checking the token. Fails open (logged) if Firestore is down. Only a hash of the IP is stored.
+- 84 more tests (327 in total), including the real alert route, the real login action, and the generate
+  route's references.
 - Continuous integration: lint, typecheck, tests, golden-set eval and production build on every pull request
   (`.github/workflows/ci.yml`).
 - In-repo automated tests (240+) using Node's built-in runner, with in-memory fakes for Firestore and Supabase.
@@ -26,6 +38,8 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 
 ### Changed
 - Requires Node 22 or newer (`.nvmrc`, `engines`).
+- The client-IP and health-status logic now live in one place each (`lib/guardrails/client-ip.ts`,
+  `lib/observability/health-status.ts`) instead of being copied into three routes.
 
 ## Phase 4: Decisions and research
 

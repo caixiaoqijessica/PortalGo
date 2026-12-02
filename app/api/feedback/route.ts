@@ -1,4 +1,5 @@
 import { isFirebaseConfigured } from "@/lib/firebase-admin";
+import { clientIpFromHeaders } from "@/lib/guardrails/client-ip";
 import { getGuardrailConfig } from "@/lib/guardrails/config";
 import { FirestoreCounterStore } from "@/lib/guardrails/firestore-stores";
 import { hourKey } from "@/lib/guardrails/limits";
@@ -60,8 +61,7 @@ export async function POST(request: Request) {
 
   // Per-IP hourly limit. It reuses the guardrail counters, so it holds across serverless
   // instances. Skipped only when there is no Firestore (local development without Firebase).
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = forwarded || request.headers.get("x-real-ip")?.trim() || null;
+  const ip = clientIpFromHeaders(request.headers);
   if (ip && isFirebaseConfigured()) {
     const cfg = getGuardrailConfig();
     const now = new Date();

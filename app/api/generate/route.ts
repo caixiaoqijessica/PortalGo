@@ -16,6 +16,7 @@ import { assignAll, type Assignments } from "@/lib/experiments/assign";
 import { experimentsDisabledByEnv } from "@/lib/experiments/config";
 import { getExperimentConfig } from "@/lib/experiments/store";
 import { getGuardrailConfig } from "@/lib/guardrails/config";
+import { clientIpFromHeaders } from "@/lib/guardrails/client-ip";
 import { getGenerationState } from "@/lib/guardrails/flags";
 import {
   FirestoreCounterStore,
@@ -29,6 +30,7 @@ import {
   type ErrorCode,
 } from "@/lib/observability/error-codes";
 import { recordIssue } from "@/lib/observability/record";
+import { runReference } from "@/lib/observability/run-ref";
 import { persistRun } from "@/lib/observability/run-store";
 import {
   RunTracker,
@@ -61,15 +63,6 @@ function jsonError(error: string, status: number): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
-}
-
-/**
- * Client IP as seen by the platform's proxy (Vercel overwrites x-forwarded-for).
- * Only trust this behind a proxy you control; elsewhere a client can spoof the header.
- */
-function clientIp(request: Request): string | null {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || request.headers.get("x-real-ip")?.trim() || null;
 }
 
 /** Count a generation against the user — only for people we know by email, and only on a result. */
@@ -140,7 +133,7 @@ export async function POST(request: Request) {
     : { hash: hashVisitor(visitorId as string), kind: "visitor" as const };
 
   const normalizedUrl = normalizeVideoUrl(videoUrl);
-  const ip = clientIp(request);
+  const ip = clientIpFromHeaders(request.headers);
 
   // One tracker per run: timings, API call counts, issues and the final outcome.
   const tracker = new RunTracker({
@@ -182,6 +175,7 @@ export async function POST(request: Request) {
         error: failure.userMessage,
         code,
         retryable: failure.retryable,
+        ref: runReference(tracker.id),
       }),
       { status: REFUSAL_STATUS[code] ?? 503, headers }
     );
@@ -290,6 +284,10 @@ export async function POST(request: Request) {
         }
       };
 
+      // First thing on the wire: the run's reference, so an interrupted connection can still
+      // show the user something to quote to support.
+      send({ type: "started", ref: runReference(tracker.id) });
+
       await runWithTracker(tracker, async () => {
         try {
           const itinerary = await generateFromVideo(
@@ -333,6 +331,7 @@ export async function POST(request: Request) {
             message: failure.userMessage,
             code: failure.code,
             retryable: failure.retryable,
+            ref: runReference(tracker.id),
           });
           // A failure that wasn't the user's doing shouldn't cost them a daily run. Only
           // failures caused by the video itself (nothing to read, no places) keep the slot.

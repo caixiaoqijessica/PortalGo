@@ -34,10 +34,16 @@ body:
     validations:
       required: true
   - type: input
+    id: reference
+    attributes:
+      label: Reference (if the error showed one)
+      description: Error messages end with a code like "(Reference: 1a2b3c4d)". It lets us find the exact run.
+      placeholder: 1a2b3c4d
+  - type: input
     id: when
     attributes:
       label: When did it happen?
-      description: Date, time and time zone. Every run is logged, so this is how we find yours without asking for anything else.
+      description: Only needed if there was no reference. Date, time and time zone: every run is logged, so this is how we find yours.
       placeholder: 2 Dec, about 14:30 SGT
   - type: textarea
     id: env

@@ -1,12 +1,8 @@
 import { hasAdminBearer } from "@/lib/admin-auth";
-import { getFirestoreDb, isFirebaseConfigured } from "@/lib/firebase-admin";
+import { getFirestoreDb } from "@/lib/firebase-admin";
 import { scrubMessage } from "@/lib/observability/record";
-import {
-  getSupabaseAdmin,
-  isSupabaseAdminConfigured,
-} from "@/lib/supabase/admin";
-import { isGooglePlacesConfigured } from "@/lib/google-places-enrich";
-import { isZhipuConfigured } from "@/lib/zhipu";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { getHealthConfig, healthFromConfig } from "@/lib/observability/health-status";
 
 const CHECK_TIMEOUT_MS = 4000;
 
@@ -59,18 +55,8 @@ export async function GET(request: Request) {
     return json({ error: "unauthorized" }, 401);
   }
 
-  const config = {
-    firebase: isFirebaseConfigured(),
-    zhipu: isZhipuConfigured(),
-    googleMapsKey: Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim()),
-    googlePlacesKey: isGooglePlacesConfigured(),
-    runLog: isSupabaseAdminConfigured(),
-  };
-
-  // Generation needs Firebase (email gate). Without the AI key we serve demo data only.
-  let status: "ok" | "degraded" | "unavailable" = "ok";
-  if (!config.firebase) status = "unavailable";
-  else if (!config.zhipu) status = "degraded";
+  const config = getHealthConfig();
+  let status = healthFromConfig(config).status;
 
   const body: Record<string, unknown> = {
     status,

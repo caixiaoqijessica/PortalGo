@@ -60,3 +60,31 @@ export function hasAdminBearer(request: Request): boolean {
   const match = header.match(/^Bearer\s+(.+)$/i);
   return match ? verifyAdminToken(match[1].trim()) : false;
 }
+
+function cronSecret(): string | null {
+  const secret = process.env.CRON_SECRET?.trim();
+  // Same rule as the admin token: refuse trivially guessable values.
+  return secret && secret.length >= 16 ? secret : null;
+}
+
+/**
+ * The alert check endpoint is disabled (404) unless something can authorise it: the admin
+ * token, or a CRON_SECRET (Vercel Cron sends `Authorization: Bearer $CRON_SECRET` by itself).
+ */
+export function isAlertCheckConfigured(): boolean {
+  return adminToken() !== null || cronSecret() !== null;
+}
+
+/** Bearer token for the scheduled alert check: ADMIN_TOKEN or CRON_SECRET, compared in constant time. */
+export function hasAlertCheckBearer(request: Request): boolean {
+  const header = request.headers.get("authorization") ?? "";
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  if (!match) return false;
+  const submitted = match[1].trim();
+  const admin = adminToken();
+  const cron = cronSecret();
+  // Evaluate both so timing doesn't reveal which secret exists.
+  const adminOk = admin ? safeEqual(submitted, admin) : false;
+  const cronOk = cron ? safeEqual(submitted, cron) : false;
+  return adminOk || cronOk;
+}

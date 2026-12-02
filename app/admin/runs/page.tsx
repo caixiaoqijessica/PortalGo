@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { isAdminConfigured, hasAdminSession } from "@/lib/admin-auth";
 import { listRuns, type RunQuery, type RunRow } from "@/lib/observability/run-store";
 import { summarizeRuns } from "@/lib/observability/stats";
+import { parseRunReference, runReference } from "@/lib/observability/run-ref";
+import { loadAlertStatus } from "@/lib/observability/alert-check";
+import { ALERT_SUBJECTS } from "@/lib/observability/alerts";
 import { isFirebaseConfigured } from "@/lib/firebase-admin";
 import {
   getGuardrailConfig,
@@ -17,6 +20,7 @@ import {
   FirestoreCounterStore,
   FirestoreFlagStore,
 } from "@/lib/guardrails/firestore-stores";
+import { getLoginLimitConfig } from "@/lib/guardrails/login-limit";
 import { runsStartedToday } from "@/lib/guardrails/limits";
 import { loginAction, logoutAction, setGenerationAction } from "../actions";
 
@@ -85,6 +89,84 @@ async function loadControls(): Promise<ControlsData> {
       error: err instanceof Error ? err.message : "Could not read controls.",
     };
   }
+}
+
+type AlertStatus = Awaited<ReturnType<typeof loadAlertStatus>>;
+
+/** The banner must never take the page down: if the check itself fails, show nothing misleading. */
+async function loadStatus(): Promise<AlertStatus | null> {
+  try {
+    return await loadAlertStatus();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One line that answers "is anything wrong right now?" before the operator reads a table. It is
+ * the same evaluation the scheduled alert check uses (docs/observability.md has the thresholds).
+ * It says "all clear" only when every rule could actually be judged.
+ */
+function StatusBanner({ status }: { status: AlertStatus | null }) {
+  if (!status) {
+    return (
+      <section className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900" role="status">
+        <strong>Status unknown.</strong> The alert check could not run.
+      </section>
+    );
+  }
+
+  const { alerts, skipped, warnings, windowMinutes } = status;
+  const critical = alerts.some((a) => a.severity === "critical");
+  const unjudged = skipped.length > 0;
+
+  if (alerts.length === 0 && !unjudged) {
+    return (
+      <section className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900" role="status">
+        <strong>All clear.</strong> No alert threshold is crossed (last {windowMinutes} minutes, plus today&apos;s budget and
+        health).
+      </section>
+    );
+  }
+
+  const tone =
+    alerts.length === 0
+      ? "border-amber-200 bg-amber-50 text-amber-900"
+      : critical
+        ? "border-red-200 bg-red-50 text-red-900"
+        : "border-amber-300 bg-amber-50 text-amber-900";
+
+  return (
+    <section className={`rounded-xl border px-4 py-3 text-sm space-y-2 ${tone}`} role={alerts.length > 0 ? "alert" : "status"}>
+      <p className="font-semibold">
+        {alerts.length > 0
+          ? `${alerts.length} alert${alerts.length === 1 ? " needs" : "s need"} attention`
+          : "Can't confirm all clear"}
+      </p>
+      {alerts.length > 0 && (
+        <ul className="space-y-1.5">
+          {alerts.map((a) => (
+            <li key={a.key}>
+              <span
+                className={`mr-2 rounded px-1.5 py-0.5 text-xs font-semibold ${
+                  a.severity === "critical" ? "bg-red-200 text-red-900" : "bg-amber-200 text-amber-900"
+                }`}
+              >
+                {a.severity}
+              </span>
+              <strong>{a.title}.</strong> {a.detail}
+            </li>
+          ))}
+        </ul>
+      )}
+      {unjudged && (
+        <p className="text-xs">
+          Not judged, because the data wasn&apos;t available: {skipped.map((k) => ALERT_SUBJECTS[k]).join(", ")}.
+        </p>
+      )}
+      {warnings.length > 0 && <p className="text-xs">{warnings.join(" ")}</p>}
+    </section>
+  );
 }
 
 const CONTROL_NOTICES: Record<string, string> = {
@@ -185,7 +267,15 @@ function Controls({ data, notice }: { data: ControlsData; notice?: string }) {
   );
 }
 
-function LoginForm({ failed }: { failed: boolean }) {
+function LoginForm({
+  failed,
+  locked,
+  lockMinutes,
+}: {
+  failed: boolean;
+  locked: boolean;
+  lockMinutes: number;
+}) {
   return (
     <main className="flex-1 flex items-center justify-center px-4 py-16">
       <form
@@ -206,6 +296,11 @@ function LoginForm({ failed }: { failed: boolean }) {
         {failed && (
           <p className="text-sm text-red-700" role="alert">
             That token didn&apos;t match.
+          </p>
+        )}
+        {locked && (
+          <p className="text-sm text-red-700" role="alert">
+            Too many failed attempts from this network. Try again in up to {lockMinutes} minutes.
           </p>
         )}
         <button type="submit" className="btn-primary rounded-xl px-4 py-2 w-full">
@@ -266,15 +361,27 @@ export default async function AdminRunsPage({
   if (!isAdminConfigured()) notFound();
 
   if (!(await hasAdminSession())) {
-    return <LoginForm failed={first(params.error) === "1"} />;
+    const loginError = first(params.error);
+    return (
+      <LoginForm
+        failed={loginError === "1"}
+        locked={loginError === "locked"}
+        lockMinutes={getLoginLimitConfig().windowMinutes}
+      />
+    );
   }
 
   const status = pick(first(params.status), STATUSES);
   const stage = pick(first(params.stage), STAGES);
   const platform = pick(first(params.platform), PLATFORMS);
   const includeMock = first(params.mode) === "all";
-  const days =
-    WINDOWS.find((d) => String(d) === first(params.days)) ?? 7;
+  // A pasted reference ("Ref: 1a2b3c4d") finds one run and overrides the other filters.
+  const rawRef = first(params.ref)?.trim() ?? "";
+  const ref = rawRef ? parseRunReference(rawRef) : null;
+  const badRef = rawRef !== "" && ref === null;
+  const days = ref
+    ? Math.max(...WINDOWS)
+    : (WINDOWS.find((d) => String(d) === first(params.days)) ?? 7);
 
   const query: RunQuery = {
     sinceDays: days,
@@ -282,10 +389,14 @@ export default async function AdminRunsPage({
     stage,
     platform,
     mode: includeMock ? undefined : "live",
+    ...(ref ? { ref } : {}),
   };
-  const { rows, error } = await listRuns(query);
+  const [{ rows, error }, controls, alertStatus] = await Promise.all([
+    listRuns(query),
+    loadControls(),
+    loadStatus(),
+  ]);
   const summary = summarizeRuns(rows);
-  const controls = await loadControls();
   const controlsNotice = CONTROL_NOTICES[first(params.controls) ?? ""];
 
   return (
@@ -306,9 +417,23 @@ export default async function AdminRunsPage({
           </form>
         </div>
 
+        <StatusBanner status={alertStatus} />
+
         <Controls data={controls} notice={controlsNotice} />
 
         <form method="get" className="glass-card rounded-xl p-4 flex flex-wrap items-end gap-3 text-sm">
+          <label className="font-semibold text-violet-800">
+            Find by reference
+            <input
+              type="text"
+              name="ref"
+              defaultValue={rawRef}
+              placeholder="1a2b3c4d"
+              autoComplete="off"
+              spellCheck={false}
+              className="mt-1 block w-32 rounded-lg border border-violet-200 bg-white px-2 py-1 font-mono"
+            />
+          </label>
           <label className="font-semibold text-violet-800">
             Window
             <select name="days" defaultValue={String(days)} className="mt-1 block rounded-lg border border-violet-200 bg-white px-2 py-1">
@@ -349,6 +474,18 @@ export default async function AdminRunsPage({
             Apply
           </button>
         </form>
+
+        {badRef && (
+          <p className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900" role="alert">
+            A reference is 8 characters, 0-9 and a-f (for example <code>1a2b3c4d</code>). Showing the usual list instead.
+          </p>
+        )}
+        {ref && (
+          <p className="rounded-xl bg-violet-50 border border-violet-200 p-4 text-sm text-violet-900">
+            Showing runs with reference <code className="font-mono">{ref}</code> from the last {days} days, ignoring the
+            other filters. {rows.length === 0 ? "No run has that reference." : ""}
+          </p>
+        )}
 
         {error && (
           <p className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900" role="alert">
@@ -404,6 +541,7 @@ export default async function AdminRunsPage({
             <thead className="text-xs uppercase tracking-wide text-violet-600">
               <tr>
                 <th className="px-3 py-2">Time (UTC)</th>
+                <th className="px-3 py-2">Ref</th>
                 <th className="px-3 py-2">Status</th>
                 <th className="px-3 py-2">Platform</th>
                 <th className="px-3 py-2">Failure / fallbacks</th>
@@ -425,6 +563,7 @@ export default async function AdminRunsPage({
                       <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-sky-800">cache</span>
                     )}
                   </td>
+                  <td className="px-3 py-2 font-mono text-xs text-violet-700">{runReference(r.id) || "—"}</td>
                   <td className="px-3 py-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${BADGE[r.status]}`}>
                       {r.status}
@@ -458,7 +597,7 @@ export default async function AdminRunsPage({
               ))}
               {rows.length === 0 && !error && (
                 <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center text-violet-600">
+                  <td colSpan={9} className="px-3 py-6 text-center text-violet-600">
                     No runs match these filters.
                   </td>
                 </tr>

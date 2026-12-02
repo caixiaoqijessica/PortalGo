@@ -3,7 +3,14 @@ import type { Itinerary } from "./types";
 
 export type StreamGenerateResult =
   | { ok: true; itinerary: Itinerary }
-  | { ok: false; message: string; code?: string; retryable?: boolean };
+  | {
+      ok: false;
+      message: string;
+      code?: string;
+      retryable?: boolean;
+      /** Run reference to quote to support; absent when the request never reached the server. */
+      ref?: string;
+    };
 
 /** Client-side failure codes (the server never sends these). */
 export const CLIENT_ERROR_CODES = {
@@ -48,12 +55,14 @@ export async function streamGenerate(
         error?: string;
         code?: string;
         retryable?: boolean;
+        ref?: string;
       };
       return {
         ok: false,
         message: data.error ?? "Generation failed",
         code: data.code,
         retryable: data.retryable,
+        ...(data.ref ? { ref: data.ref } : {}),
       };
     } catch {
       return { ok: false, message: "Generation failed" };
@@ -64,10 +73,13 @@ export async function streamGenerate(
   const decoder = new TextDecoder();
   let buffer = "";
   let itinerary: Itinerary | null = null;
+  // Sent first by the server, so it survives a dropped connection.
+  let startedRef: string | undefined;
   let streamError: {
     message: string;
     code?: string;
     retryable?: boolean;
+    ref?: string;
   } | null = null;
 
   try {
@@ -88,7 +100,9 @@ export async function streamGenerate(
           continue;
         }
 
-        if (parsed.type === "progress") {
+        if (parsed.type === "started") {
+          startedRef = parsed.ref;
+        } else if (parsed.type === "progress") {
           onProgress(parsed.event);
         } else if (parsed.type === "complete") {
           itinerary = parsed.itinerary;
@@ -97,6 +111,7 @@ export async function streamGenerate(
             message: parsed.message,
             code: parsed.code,
             retryable: parsed.retryable,
+            ref: parsed.ref ?? startedRef,
           };
         }
       }
@@ -110,6 +125,7 @@ export async function streamGenerate(
           "The connection was interrupted while we were working on your video. Please try again.",
         code: CLIENT_ERROR_CODES.STREAM_INTERRUPTED,
         retryable: true,
+        ...(startedRef ? { ref: startedRef } : {}),
       };
     }
   }
@@ -124,6 +140,7 @@ export async function streamGenerate(
       message: "Generation finished without a result",
       code: CLIENT_ERROR_CODES.STREAM_INTERRUPTED,
       retryable: true,
+      ...(startedRef ? { ref: startedRef } : {}),
     };
   }
 

@@ -127,7 +127,7 @@ platforms solve at scale; the left column is what exists today.
 | Throttle and protect upstream | Per-user, per-visitor, per-IP quotas and a daily budget in Firestore | API gateway throttling and usage plans; WAF rate rules |
 | Emergency stop | Kill switch: audited console flag plus an environment variable the console can't override | Feature flag service with a kill-switch flag and change audit (for example AWS AppConfig) |
 | Gradual rollout | Sticky bucketing, ramps that only add users, hard stop, sample-ratio check | Weighted canary deployments, flag rollouts with automatic rollback on alarm |
-| Metrics and alarms | Run tracker, `generation_runs`, SQL, documented alert thresholds | Metrics and alarms (CloudWatch or equivalent), SLOs with burn-rate alerts |
+| Metrics and alarms | Run tracker, `generation_runs`, SQL, a status banner and a scheduled alert check that posts to a chat webhook | Metrics and alarms (CloudWatch or equivalent), SLOs with burn-rate alerts |
 | Tracing a request | One run record with stage timings and an issue chain | Distributed tracing (X-Ray, OpenTelemetry) across API, queue and workers |
 | Buffer bursts, retry safely | Not built: the proposed design | Message queue with visibility timeout, redrive and a dead-letter queue (SQS) |
 | Secrets and access | Env vars; admin token compared in constant time; service-role key server-only | Secrets manager, role-based access, short-lived credentials, audit trail |

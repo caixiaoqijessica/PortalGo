@@ -45,6 +45,9 @@ we fix, and the places people flag most are looked at first.
 
 ## Messages you may see
 
+When something goes wrong, the message ends with a short **reference**, like `(Reference: 1a2b3c4d)`. It lets us
+find exactly what happened without asking you anything, so please include it if you contact us.
+
 | Message | What it means | What to do |
 | --- | --- | --- |
 | We couldn't read enough text from this video (no caption or on-screen text) | The video has nothing for us to read | Try a video that names its places in the caption or on screen |
@@ -78,7 +81,7 @@ still on the list.
 - Report a bug or ask for a feature: [open an issue](https://github.com/caixiaoqijessica/PortalGo/issues/new/choose).
 - If you were invited by a person, reply to them directly.
 
-When you report a problem, tell us the video link and roughly **when** it happened. That is enough for us to
-find the exact run.
+When you report a problem, include the **reference** from the error message if there was one. If there wasn't,
+tell us the video link and roughly **when** it happened. Either is enough for us to find the exact run.
 
 *PortalGo is in early testing, so expect rough edges, and thank you for helping make it better.*

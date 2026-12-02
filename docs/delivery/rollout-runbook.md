@@ -38,6 +38,8 @@ So each stage below sets `DAILY_RUN_BUDGET` to match the audience. That caps the
 - [ ] `/api/health` is `ok`, not `degraded` (degraded means demo data is being served)
 - [ ] Kill switch tested: pause, see `GENERATION_PAUSED` for a visitor, resume
 - [ ] Uptime monitor on `/api/health` exists and alerts somewhere you will see it
+- [ ] Alert check is scheduled and `ALERT_WEBHOOK_URL` has been tested: you have seen one message arrive
+      ([setup](../observability.md#alerts-from-thresholds-to-a-message))
 - [ ] Budget and quotas set for this stage; spend alert set in Google Cloud and the AI provider
 - [ ] [User guide](../user-guide.md) is current and linked from the page; feedback buttons work
 - [ ] You know the rollback for *this* release (below) and who is on call this week
@@ -47,7 +49,8 @@ So each stage below sets `DAILY_RUN_BUDGET` to match the audience. That caps the
 
 **Do:** run 30+ real videos across TikTok, Instagram and YouTube, including bad ones (no caption, private,
 non-English, a very long list). Use the preview deployment first, then production with the link unshared.
-Try to break the guardrails: exhaust a quota, trip the budget, pause and resume.
+Try to break the guardrails: exhaust a quota, trip the budget, pause and resume. Make an alert fire on
+purpose (lower `DAILY_RUN_BUDGET` in a preview) and check the message arrives and the banner agrees.
 
 **Watch** (`/admin/runs`, last 24 h): completion rate, top failure codes, p95 latency, cost per completed run
 against the [unit-economics model](../unit-economics.md).
@@ -122,6 +125,10 @@ Four ways in, in the order most people will use them, all of which end up in the
 3. **Direct message or email** to the person who sent the invite (stage 1).
 4. **Self-service:** the [user guide](../user-guide.md), including a table of every error message and what to do.
 
+When someone reports an error, ask for the **reference** at the end of the message (for example
+`Reference: 1a2b3c4d`) and paste it into `/admin/runs` → *Find by reference*. That opens the exact run and its
+issue chain, so nobody has to describe what they did.
+
 Service levels while it is a side project: acknowledge within 2 working days; a "wrong place" report is
 read within the week. Do not promise more than this.
 
@@ -130,8 +137,10 @@ chosen. Choose it before stage 2, and put it in the user guide and the issue tem
 
 ## Known gaps (be upfront about these)
 
-- Alert routing isn't wired: thresholds exist, but nobody is paged. Today someone has to look.
-- Failed runs don't show users a reference number, so support has to ask "when did it happen?". Showing the
-  run ID in the error message is a cheap fix and would cut support time. It is on the backlog.
+- Alert delivery works but needs setup: a webhook and a scheduler for `/api/alerts/check`. Until that's done
+  only the banner on `/admin/runs` alerts, and someone has to look at it.
+- The alert check judges rates over the last hour and needs at least 10 runs to do so. In stage 1 (about ten
+  people) traffic will be below that, so rely on the banner, the health, budget and config alerts, and on
+  reading `/admin/runs` yourself.
 - No invite list or per-user allow-list: stage 1 relies on the link staying private.
 - Cost thresholds are starting points, not derived from usage; tune them from `generation_runs` after a week.

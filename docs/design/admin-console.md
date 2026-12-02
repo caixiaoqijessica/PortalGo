@@ -25,7 +25,7 @@ one person and still holds when there are four.
 
 | # | Requirement | Why | Status |
 | --- | --- | --- | --- |
-| R1 | See whether the product is healthy in under 10 seconds | An operator under stress reads, doesn't hunt | Built (summary cards); no single "all clear / not" verdict |
+| R1 | See whether the product is healthy in under 10 seconds | An operator under stress reads, doesn't hunt | Built: summary cards and a status banner ("All clear", the active alerts, or "Can't confirm all clear") |
 | R2 | Stop generation in one action, and know it worked | Cost runaway and wrong data are time-sensitive | Built (audited pause, confirmation) |
 | R3 | Find out *why* a run failed without a debugger | Support and root cause | Built (status, failed stage, issue chain per run) |
 | R4 | Change an experiment's allocation safely and reversibly | Rollouts are the riskiest routine change | Built (validated, audited, hard stop, confirm above 50 %) |
@@ -34,7 +34,7 @@ one person and still holds when there are four.
 | R7 | Turn feedback into prioritised work | Close the loop with users | Built (triage, RICE backlog) |
 | R8 | Make decisions from evidence, with the gate visible | Stops building accounts or payments on a hunch | Built (decision gates, unit economics) |
 | R9 | Different people can do different things | Least privilege | **Not built** (one token) |
-| R10 | Be told about a problem instead of having to look | Operators can't watch a page | **Not built** (thresholds documented, nothing pages) |
+| R10 | Be told about a problem instead of having to look | Operators can't watch a page | Built, needs setup: a scheduled check posts to a chat webhook (start, reminder, resolved). The webhook and the scheduler are manual steps (`docs/observability.md`) |
 
 ## Information architecture
 
@@ -51,24 +51,24 @@ The home page should be Operate, because incidents are the case where speed matt
 (pause, ramp) live next to the evidence that justifies them: pause is on the runs page beside the failure
 rate; the ramp is beside the arm-by-arm results.
 
-## Wireframe 1: Runs and controls (built; one proposed addition)
+## Wireframe 1: Runs and controls (built)
 
 ```
 ┌ PortalGo admin ─ Runs & controls │ Experiments │ Feedback │ Backlog │ Decision gates │ Economics ┐
 │                                                                                                  │
-│  ┌ Controls ──────────────────────────────────────────────────────────────────────────────────┐ │
-│  │ Generation running                                             [ Pause generation ]       │ │
-│  │ Runs started today (UTC): 142 / 300      · results cached 168 h · set via environment      │ │
-│  └────────────────────────────────────────────────────────────────────────────────────────────┘ │
-│  (proposed) STATUS BANNER:  ✔ All clear     |  ⚠ Completion 71 % (< 80 %) in the last hour       │
+│  ┌ Controls ──────────────────────────────────────────────────────────────────────────────────┐  │
+│  │ Generation running                                             [ Pause generation ]       │   │
+│  │ Runs started today (UTC): 142 / 300      · results cached 168 h · set via environment      │  │
+│  └────────────────────────────────────────────────────────────────────────────────────────────┘  │
+│  STATUS BANNER:  ✔ All clear   or   [!] Completion rate is low: 71 % of 14 live runs (< 80 %)    │
 │                                                                                                  │
-│  Window [24 h ▾]   Attempted 118   Completion 86 %   Clean 79 %   p50 31 s   p95 94 s   Refused 4 │
+│  Find by ref [______]  Window [24 h ▾]  Attempted 118  Completion 86 %  p95 94 s  Refused 4      │
 │                                                                                                  │
 │  Top failures              Fallbacks used            Stage latency (p50 / p95)                   │
-│  NO_PLACES_FOUND   9       GEOCODE → Nominatim  12   caption 2s/6s  vision 14s/40s  extract 6s/15s │
+│  NO_PLACES_FOUND   9       GEOCODE → Nominatim 12   caption 2s/6s  vision 14s/40s  extract 6s/15s│
 │  LLM_REQUEST_FAILED 3                                                                            │
 │                                                                                                  │
-│  Runs  [status ▾] [stage ▾] [platform ▾] [live/demo ▾]                                            │
+│  Runs  [status ▾] [stage ▾] [platform ▾] [live/demo ▾]                                           │
 │  Time (UTC)   Video            Platform   Status     Failed stage   Places   Total               │
 │  14:02        tiktok.com/…     tiktok     success    —              6        29 s                │
 │  13:58        youtu.be/…       youtube    degraded   enrich         4        41 s    ▸ issues    │
@@ -127,7 +127,7 @@ The principle: **make the safe action easy, the dangerous action deliberate, and
 | **Changes that expire** | "Pause for 30 minutes", "budget +100 until midnight" revert themselves, so a forgotten emergency change can't become permanent | Proposed |
 | **Undo the last change** | One click to restore the previous value, itself audited | Proposed |
 | **Two-person approval** | Only for the two actions that can cost real money: raising the daily budget more than 2x, and ramping above 50 % | Proposed, for teams |
-| **Login rate limit and lockout** | The sign-in is a shared token with no attempt limit | Proposed (known gap) |
+| **Login rate limit and lockout** | 5 wrong tokens from one network in 15 minutes locks that network out *without checking the token*; one network can't lock out another; fails open (logged) if the counter store is down | Built, for the sign-in form (Bearer endpoints aren't limited) |
 
 ### Permissions (proposed)
 
@@ -153,7 +153,7 @@ need small additions, marked.
 
 | Metric | Why it matters | Source |
 | --- | --- | --- |
-| Time from alert to pause or rollback | The point of the whole console | Audit log timestamp vs. alert time. *Needs alert routing.* |
+| Time from alert to pause or rollback | The point of the whole console | Audit log timestamp vs. the time of the alert message (alert messages now exist once the check is scheduled). |
 | Console-caused incidents (a change that made things worse) | The tool must not be the hazard | Audit log + post-incident review |
 | Feedback queue age (oldest untriaged item) | Are we listening? | SQL below |
 | Share of feedback that reached the backlog | Is feedback turning into work? | SQL below |
@@ -178,10 +178,14 @@ where type <> 'export_outcome' and created_at > now() - interval '90 days';
 
 ## Next, in order
 
-1. **Status banner** on the runs page: a single "all clear / what is wrong" line (R1). Cheap, high value.
-2. **Reason on every change** and the **review step** for allocations (R5).
-3. **Alert routing** to wherever the operator already is (R10). Without it the thresholds are documentation.
-4. **Expiring changes and undo** (R5).
-5. **Roles and per-person sign-in** (R9), when there is more than one person.
+Done since this document was first written: the **status banner** (R1), **alert routing** (R10), the
+**sign-in lockout**, and a **run reference** on every user-facing error, found with *Find by reference* on the
+runs page. What remains, ordered by how much risk each removes per unit of work:
+
+1. **A required reason on every change** and the **review step** for allocations (R5).
+2. **Expiring changes and undo** (R5).
+3. **Roles and per-person sign-in** (R9), when there is more than one person.
+4. **Rate limits on Bearer-authenticated endpoints** (deep health, alert check, debug), which the form's
+   lockout doesn't cover.
 
 Ordered by how much risk each removes per unit of work, not by how interesting it is to build.
