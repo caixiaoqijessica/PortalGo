@@ -20,7 +20,7 @@
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@supabase/supabase-js": "^2.108.2",
     "@vis.gl/react-google-maps": "^1.8.3",
-    "firebase": "^12.15.0",
+    "firebase": "^13.4.0",
     "firebase-admin": "^14.1.0",
     "framer-motion": "^12.42.0",
     "leaflet": "^1.9.4",
