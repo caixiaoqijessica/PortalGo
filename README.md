@@ -6,6 +6,16 @@ Paste a TikTok, Instagram Reel, or YouTube Shorts link — PortalGo finds the pl
 
 ## Quick start
 
+**Just want to see it? No accounts needed.** Demo mode runs the whole product and the admin console on
+in-memory stores with synthetic data:
+
+```bash
+npm install
+npm run demo      # then open http://localhost:3000 (details in docs/demo.md)
+```
+
+To run it for real (needs the accounts below):
+
 ```bash
 npm install
 npm run dev
@@ -78,6 +88,7 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `ALERT_CONSOLE_URL` | Optional: your public site URL, for the console link in alert messages |
 | `CRON_SECRET` | Optional (≥ 16 chars): lets a scheduler call `/api/alerts/check` without the admin token |
 | `ADMIN_LOGIN_MAX_FAILURES` / `ADMIN_LOGIN_WINDOW_MINUTES` | Wrong admin tokens allowed per network per window before it is locked out (default 5 per 15 min) |
+| `DEMO_MODE` | `true` runs on in-memory stores with synthetic data; `npm run demo` sets it. Refuses to turn on if real Firebase or Supabase credentials exist (see `docs/demo.md`) |
 | `GENERATION_ENABLED` | Hard kill switch: `false`/`0`/`off` stops all generation |
 | `DAILY_RUNS_PER_USER` | Runs one email may start per UTC day (default 10) |
 | `HOURLY_RUNS_PER_IP` | Runs one IP may start per UTC hour (default 30) |
@@ -153,6 +164,7 @@ npm run ci          # lint + typecheck + test + build: exactly what GitHub Actio
 | [`docs/decisions/`](docs/decisions/README.md) | Decision gates for accounts and payments |
 | [`docs/unit-economics.md`](docs/unit-economics.md) | Cost per run and break-even price |
 | [`docs/design/admin-console.md`](docs/design/admin-console.md) | Admin console requirements, wireframes, permission model |
+| [`docs/demo.md`](docs/demo.md) | Run it with no accounts, a ten-minute walkthrough, and what is real vs synthetic |
 | [`docs/user-guide.md`](docs/user-guide.md) | For people using PortalGo |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed, by phase |
 
@@ -198,6 +210,8 @@ lib/feedback/           # Feedback validation, storage, RICE scoring, triage sum
 lib/decisions/          # Decision gates: thresholds and evaluation
 lib/economics/          # Unit-economics model and cost measurement
 lib/survey/             # Survey settings, price assignment, browser eligibility
+lib/demo/               # Demo mode: in-memory Firestore and Supabase, synthetic seed data, safety switch
+scripts/                # demo.js: the one-command demo launcher
 lib/metrics/            # Daily counters for signals the run log can't see
 docs/                   # Product brief, architecture, observability, experiments, delivery, design
 docs/delivery/          # How we ship (process) and how a release rolls out (runbook)

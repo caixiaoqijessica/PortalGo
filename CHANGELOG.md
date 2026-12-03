@@ -6,6 +6,15 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Demo mode: run everything with no accounts.** `npm run demo` starts the real app and the admin console on
+  in-memory stores seeded with about two weeks of synthetic history (healthy product, two running experiments,
+  partly triaged feedback, a survey, decision gates that say "not yet"). The console has a button to replay a
+  geocoding outage so the alert banner can be shown live. It refuses to turn on if real Firebase or Supabase
+  credentials exist, the launcher blanks every real credential for its own process, and a banner on every page
+  says the data is synthetic. See `docs/demo.md`.
+- The in-memory Firestore is also what the test suite now runs on, so the demo's engine is exercised by every
+  route test. 57 more tests (467 in total), including a sweep that starts the demo at hundreds of different
+  clock times to prove its story doesn't depend on when you launch it.
 - **Named admin users with roles.** `ADMIN_USERS="alice:owner:<token>,bob:operator:<token>,carol:viewer:<token>"`.
   Viewers read, operators pause / triage / ramp experiments up to 50 %, owners can do everything including
   above 50 %. Sessions are signed per user and the role is looked up on every request, so demotion takes effect

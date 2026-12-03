@@ -8,7 +8,7 @@ const eslintConfig = defineConfig([
   {
     // Tests and the evaluation runner are plain CommonJS scripts that load the compiled code in
     // .test-build/ (see tsconfig.test.json), so `require()` is how they are meant to import.
-    files: ["tests/**/*.js", "evals/**/*.js"],
+    files: ["tests/**/*.js", "evals/**/*.js", "scripts/**/*.js"],
     rules: {
       "@typescript-eslint/no-require-imports": "off",
     },

@@ -10,6 +10,7 @@ import { formatPlacesListTitle } from "./places-list-title";
 import type { ProgressReporter } from "./generation-progress";
 import type { CityKey, GenerationGoal, Itinerary } from "./types";
 import { detectCityFromUrl, normalizeVideoUrl } from "./url-utils";
+import { isDemoMode } from "./demo/mode";
 import { isZhipuConfigured } from "./zhipu";
 import { fetchVideoContext, toExtractionDebug } from "./video-context";
 import {
@@ -86,7 +87,9 @@ export async function generateFromVideo(
   if (
     !isDemoUrl &&
     !isZhipuConfigured() &&
-    process.env.NODE_ENV === "production"
+    process.env.NODE_ENV === "production" &&
+    // Demo mode has no AI key by design and labels every result as sample data.
+    !isDemoMode()
   ) {
     // Fail loudly: never present sample data as if it were extracted from the user's video.
     throw new PipelineError(

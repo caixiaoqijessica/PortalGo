@@ -12,6 +12,8 @@ import {
 } from "@/lib/admin-auth";
 import { checkReason, typedConfirmationMatches } from "@/lib/admin-changes";
 import { can, experimentPermission, type AdminUser } from "@/lib/admin-users";
+import { isDemoMode } from "@/lib/demo/mode";
+import { injectDemoIncident, resetDemoData } from "@/lib/demo/store";
 import { isFirebaseConfigured } from "@/lib/firebase-admin";
 import { clientIpFromHeaders } from "@/lib/guardrails/client-ip";
 import { setGeneration, pauseUntil, type GenerationSnapshot } from "@/lib/guardrails/flags";
@@ -350,6 +352,20 @@ export async function undoChangeAction(formData: FormData): Promise<void> {
   // redirect() works by throwing, so it must stay outside the try block.
   if (forbidden) go("forbidden");
   go(failed ? "error" : "undone");
+}
+
+/**
+ * Demo tools (demo mode only): replay an incident, or reset to the starting data. They exist so a
+ * demo can be driven live. Outside demo mode they do nothing at all, whoever asks.
+ */
+export async function demoToolAction(formData: FormData): Promise<void> {
+  const session = await requireSession();
+  if (!isDemoMode() || !can(session.role, "pause")) redirect("/admin/runs");
+
+  const tool = String(formData.get("tool") ?? "");
+  if (tool === "incident") injectDemoIncident();
+  else if (tool === "reset") resetDemoData();
+  redirect(`/admin/runs?demo=${tool === "incident" ? "incident" : tool === "reset" ? "reset" : "none"}`);
 }
 
 const UUID_RE =

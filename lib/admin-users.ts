@@ -13,6 +13,8 @@
  * token), so a typo can't quietly create a weak account.
  */
 
+import { DEMO_USERS, isDemoMode } from "./demo/mode";
+
 export const ROLES = ["viewer", "operator", "owner"] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -84,6 +86,11 @@ export function parseAdminUsers(
     } else {
       users.push({ name: LEGACY_ADMIN_NAME, role: "owner", token: legacy });
     }
+  }
+
+  // Demo mode with nothing configured: the published demo accounts (see lib/demo/mode.ts).
+  if (users.length === 0 && isDemoMode(env)) {
+    return { users: DEMO_USERS.map((u) => ({ ...u })), problems };
   }
 
   return { users, problems };

@@ -27,7 +27,8 @@ import { planUndo } from "@/lib/guardrails/undo";
 import { AuditList } from "../_components/AuditList";
 import { getLoginLimitConfig } from "@/lib/guardrails/login-limit";
 import { runsStartedToday } from "@/lib/guardrails/limits";
-import { loginAction, logoutAction, setGenerationAction } from "../actions";
+import { DEMO_USERS, isDemoMode } from "@/lib/demo/mode";
+import { demoToolAction, loginAction, logoutAction, setGenerationAction } from "../actions";
 
 export const metadata: Metadata = {
   title: "Runs · PortalGo admin",
@@ -179,6 +180,33 @@ function StatusBanner({ status }: { status: AlertStatus | null }) {
         </p>
       )}
       {warnings.length > 0 && <p className="text-xs">{warnings.join(" ")}</p>}
+    </section>
+  );
+}
+
+/** Demo mode only: drive the demo live. */
+function DemoTools({ role, notice }: { role: Role; notice?: string }) {
+  const may = can(role, "pause");
+  const messages: Record<string, string> = {
+    incident: "Incident replayed: refresh the banner above, then open the runs table and look for GEOCODE_DENIED.",
+    reset: "Reset to the starting data.",
+  };
+  return (
+    <section className="rounded-xl border border-violet-300 bg-violet-50 px-4 py-3 text-sm text-violet-900 space-y-2" aria-labelledby="demo-tools">
+      <h2 id="demo-tools" className="text-xs font-bold uppercase tracking-wide text-violet-700">Demo tools (demo mode only)</h2>
+      {notice && messages[notice] && <p role="status" className="text-xs font-semibold">{messages[notice]}</p>}
+      {may ? (
+        <form action={demoToolAction} className="flex flex-wrap gap-2">
+          <button type="submit" name="tool" value="incident" className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white">
+            Replay an incident: Google rejects geocoding
+          </button>
+          <button type="submit" name="tool" value="reset" className="rounded-xl border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-800">
+            Reset the demo data
+          </button>
+        </form>
+      ) : (
+        <p className="text-xs">Read-only: sign in as an operator or owner to use the demo tools.</p>
+      )}
     </section>
   );
 }
@@ -345,10 +373,13 @@ function LoginForm({
   failed,
   locked,
   lockMinutes,
+  demoUsers,
 }: {
   failed: boolean;
   locked: boolean;
   lockMinutes: number;
+  /** Demo mode only: the published demo accounts. */
+  demoUsers?: ReadonlyArray<{ name: string; role: string; token: string }>;
 }) {
   return (
     <main className="flex-1 flex items-center justify-center px-4 py-16">
@@ -380,6 +411,19 @@ function LoginForm({
         <button type="submit" className="btn-primary rounded-xl px-4 py-2 w-full">
           Sign in
         </button>
+        {demoUsers && (
+          <div className="rounded-xl bg-violet-50 border border-violet-200 p-3 text-xs text-violet-900 space-y-1">
+            <p className="font-semibold">Demo accounts (public on purpose: this is sample data)</p>
+            <ul className="space-y-0.5">
+              {demoUsers.map((u) => (
+                <li key={u.name}>
+                  <strong>{u.role}</strong> ({u.name}): <code className="font-mono">{u.token}</code>
+                </li>
+              ))}
+            </ul>
+            <p>Sign in as the owner to see everything, then as the viewer to see what read-only looks like.</p>
+          </div>
+        )}
       </form>
     </main>
   );
@@ -442,6 +486,7 @@ export default async function AdminRunsPage({
         failed={loginError === "1"}
         locked={loginError === "locked"}
         lockMinutes={getLoginLimitConfig().windowMinutes}
+        demoUsers={isDemoMode() ? DEMO_USERS : undefined}
       />
     );
   }
@@ -496,6 +541,8 @@ export default async function AdminRunsPage({
         </div>
 
         <StatusBanner status={alertStatus} />
+
+        {isDemoMode() && <DemoTools role={session.role} notice={first(params.demo)} />}
 
         <Controls
           data={controls}

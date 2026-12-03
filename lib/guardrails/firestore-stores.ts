@@ -1,5 +1,5 @@
 /** Server-only. Firestore implementations of the guardrail stores. */
-import { FieldValue } from "firebase-admin/firestore";
+import { increment } from "../firestore-fields";
 import { getFirestoreDb } from "../firebase-admin";
 import type { CounterSpec, CounterStore, ReserveOutcome } from "./limits";
 import type {
@@ -50,7 +50,7 @@ export class FirestoreCounterStore implements CounterStore {
         tx.set(
           ref,
           {
-            count: FieldValue.increment(1),
+            count: increment(1),
             expireAt: specs[i].expiresAt,
             updatedAt: new Date().toISOString(),
           },
@@ -67,7 +67,7 @@ export class FirestoreCounterStore implements CounterStore {
     for (const key of keys) {
       batch.set(
         db.collection(COUNTERS).doc(key),
-        { count: FieldValue.increment(-1), updatedAt: new Date().toISOString() },
+        { count: increment(-1), updatedAt: new Date().toISOString() },
         { merge: true }
       );
     }

@@ -51,6 +51,9 @@ degrades the result instead of failing it ([the ladder](observability.md#reliabi
 | Daily product counters (`metric_counters`), email leads (`leads`) | Firestore | Simple increments and one doc per person |
 | Run log (`generation_runs`), feedback, backlog, cost rates, share links | Supabase (Postgres) | Needs SQL: funnels, percentiles, joins |
 
+In **demo mode** (`docs/demo.md`) both stores are replaced by in-memory implementations of the same
+interfaces, seeded with synthetic data, so the whole system runs with no accounts. Nothing else changes.
+
 Two databases is a deliberate split, not an accident of history: Firestore for small hot documents that need
 transactions, Postgres for data we want to ask questions of. The cost is two sets of credentials and no
 cross-store query. The run log deliberately stores only a salted hash of the user's email, so it can't be

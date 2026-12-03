@@ -2,6 +2,7 @@ import { hasAdminBearer } from "@/lib/admin-auth";
 import { getFirestoreDb } from "@/lib/firebase-admin";
 import { scrubMessage } from "@/lib/observability/record";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { isDemoMode } from "@/lib/demo/mode";
 import { getHealthConfig, healthFromConfig } from "@/lib/observability/health-status";
 
 const CHECK_TIMEOUT_MS = 4000;
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
 
   const body: Record<string, unknown> = {
     status,
-    mode: config.zhipu ? "live" : "mock",
+    mode: isDemoMode() ? "demo" : config.zhipu ? "live" : "mock",
     version: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "local",
     time: new Date().toISOString(),
     config,

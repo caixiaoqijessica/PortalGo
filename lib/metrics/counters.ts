@@ -5,7 +5,7 @@
  * One document per (metric, UTC day) with an atomic increment. Add a Firestore TTL policy on
  * `expireAt` to clean up. Recording must never break a request: callers ignore failures.
  */
-import { FieldValue } from "firebase-admin/firestore";
+import { increment } from "../firestore-fields";
 import { getFirestoreDb } from "../firebase-admin";
 import { dayKey } from "../guardrails/limits";
 
@@ -24,7 +24,7 @@ export async function bumpMetric(name: string, now: Date = new Date()): Promise<
     .set(
       {
         name,
-        count: FieldValue.increment(1),
+        count: increment(1),
         expireAt: new Date(now.getTime() + RETENTION_DAYS * DAY_MS),
       },
       { merge: true }

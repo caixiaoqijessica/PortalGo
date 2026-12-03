@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Outfit } from "next/font/google";
+import { DemoBanner } from "@/components/DemoBanner";
 import { FloatingDecor } from "@/components/FloatingDecor";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
 import "./globals.css";
@@ -25,6 +26,7 @@ export default function RootLayout({
     <html lang="en" className={`${outfit.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col portal-gradient">
         <GoogleAnalytics />
+        <DemoBanner />
         <FloatingDecor />
         {children}
       </body>

@@ -6,6 +6,8 @@
  * admin console.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { isDemoMode } from "../demo/mode";
+import { getDemoStores } from "../demo/store";
 
 let admin: SupabaseClient | null = null;
 
@@ -19,10 +21,11 @@ function config(): { url: string; key: string } | null {
 }
 
 export function isSupabaseAdminConfigured(): boolean {
-  return config() !== null;
+  return isDemoMode() || config() !== null;
 }
 
 export function getSupabaseAdmin(): SupabaseClient | null {
+  if (isDemoMode()) return getDemoStores().supabase as unknown as SupabaseClient;
   const cfg = config();
   if (!cfg) return null;
   if (!admin) {

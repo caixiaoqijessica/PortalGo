@@ -1,6 +1,8 @@
 import { createHash } from "crypto";
 import { cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { isDemoMode } from "./demo/mode";
+import { getDemoStores } from "./demo/store";
 
 let app: App | undefined;
 let firestore: Firestore | undefined;
@@ -12,6 +14,8 @@ function getPrivateKey(): string | null {
 }
 
 export function isFirebaseConfigured(): boolean {
+  // Demo mode brings its own in-memory store (see lib/demo/mode.ts for when it may turn on).
+  if (isDemoMode()) return true;
   return Boolean(
     process.env.FIREBASE_PROJECT_ID?.trim() &&
       process.env.FIREBASE_CLIENT_EMAIL?.trim() &&
@@ -50,6 +54,7 @@ function getFirebaseApp(): App {
 }
 
 export function getFirestoreDb(): Firestore {
+  if (isDemoMode()) return getDemoStores().db as unknown as Firestore;
   if (!firestore) {
     firestore = getFirestore(getFirebaseApp());
   }

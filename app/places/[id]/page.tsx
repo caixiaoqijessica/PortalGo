@@ -20,6 +20,7 @@ import { EmailCaptureModal } from "@/components/EmailCaptureModal";
 import { EMAIL_STORAGE_KEY } from "@/components/EmailGateInput";
 import { FeedbackBar } from "@/components/FeedbackBar";
 import { ReportPlaceModal } from "@/components/ReportPlaceModal";
+import { useDemoMode } from "@/hooks/useDemoMode";
 import { useEmailGateVariant } from "@/hooks/useEmailGateVariant";
 import { isValidEmail } from "@/lib/email-utils";
 import { sendFeedback } from "@/lib/feedback/client";
@@ -39,6 +40,9 @@ export default function PlacesPage() {
   const toast = useToast();
 
   const [loaded, setLoaded] = useState<Itinerary | null>(null);
+  const demoMode = useDemoMode();
+  // Sample data normally collects no feedback; in demo mode it does, so the loop can be shown live.
+  const sampleOnly = Boolean(loaded?.isDemo) && !demoMode;
   const [loading, setLoading] = useState(true);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [exportOpen, setExportOpen] = useState(false);
@@ -260,12 +264,13 @@ export default function PlacesPage() {
                   onCheckedChange={(checked) => togglePlace(place.id, checked)}
                   onSelect={() => setHighlightedPlaceId(place.id)}
                   onReport={
-                    loaded.isDemo ? undefined : () => setReportName(place.name)
+                    sampleOnly ? undefined : () => setReportName(place.name)
                   }
                 />
               ))}
-              {/* No feedback on sample data: it would pollute the quality signals. */}
-              {!loaded.isDemo && <FeedbackBar itineraryId={loaded.id} />}
+              {/* No feedback on sample data: it would pollute the quality signals. Demo mode is the
+                  exception: its data is throwaway, and the feedback loop is worth showing. */}
+              {!sampleOnly && <FeedbackBar itineraryId={loaded.id} />}
             </div>
 
             <div className="lg:sticky lg:top-8 h-fit space-y-4 min-w-0">
@@ -312,7 +317,7 @@ export default function PlacesPage() {
         onSuccess={(msg) => toast.show(msg)}
         onExported={(method) => {
           // How many of the extracted places the user kept: our extraction-quality proxy.
-          if (loaded.isDemo) return;
+          if (sampleOnly) return;
           exportedRef.current = true;
           void sendFeedback({
             type: "export_outcome",
