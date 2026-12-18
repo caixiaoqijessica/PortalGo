@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, Loader2, MapPin, Trash2 } from "lucide-react";
+import { AnimatePresence } from "framer-motion";
+import { Download, Link2, Loader2, MapPin, Share2, Trash2 } from "lucide-react";
 import { ClaimLists, unclaimedLocalIds } from "@/components/auth/ClaimLists";
+import { ShareDialog, type ShareTarget } from "@/components/share/ShareDialog";
 import { isVerifiedAccount, markSignedOut, refreshSession, useSession } from "@/hooks/useSession";
-import { deleteAccount, fetchMyLists, removeList } from "@/lib/accounts/client";
+import { deleteAccount, fetchAccount, fetchMyLists, removeList, saveDisplayName } from "@/lib/accounts/client";
+import { checkDisplayName, DISPLAY_NAME_MAX } from "@/lib/accounts/display-name";
 import { DELETE_CONFIRMATION } from "@/lib/accounts/limits";
 import type { ListMeta } from "@/lib/accounts/types";
 import { signOutOnServer } from "@/lib/auth/session-client";
@@ -27,6 +30,9 @@ export default function AccountPage() {
   const [confirmText, setConfirmText] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
+  // undefined: not loaded yet; null: no name set.
+  const [displayName, setDisplayName] = useState<string | null | undefined>(undefined);
 
   // The session is gone (expired, or cancelled on another device): drop the UI back to signed out.
   const sessionLost = useCallback(() => {
@@ -54,6 +60,19 @@ export default function AccountPage() {
       cancelled = true;
     };
   }, [verified, reloadKey, sessionLost]);
+
+  // The name shown on shared lists (reloaded too, since the Share dialog can set it).
+  useEffect(() => {
+    if (!verified) return;
+    let cancelled = false;
+    void (async () => {
+      const r = await fetchAccount();
+      if (!cancelled && r.ok) setDisplayName(r.account.displayName);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [verified, reloadKey]);
 
   // Visitors are sent to sign in and come straight back here afterwards.
   useEffect(() => {
@@ -166,24 +185,72 @@ export default function AccountPage() {
                       <p className="truncate text-sm text-violet-600">
                         {[list.destination, `${list.placeCount} place${list.placeCount === 1 ? "" : "s"}`, `saved ${new Date(list.savedAt).toLocaleDateString()}`].filter(Boolean).join(" · ")}
                       </p>
+                      {(list.shareId || list.from === "shared") && (
+                        <p className="mt-1 flex flex-wrap gap-2 text-xs font-semibold">
+                          {list.shareId && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800" data-testid="shared-badge">
+                              <Link2 className="h-3 w-3" aria-hidden /> Shared by link{list.showName ? " · name shown" : ""}
+                            </span>
+                          )}
+                          {list.from === "shared" && (
+                            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800">Shared with you</span>
+                          )}
+                        </p>
+                      )}
                     </Link>
                     {confirmRemove === list.id ? (
-                      <span className="flex items-center gap-2 text-sm">
-                        Remove?
+                      <span className="flex flex-wrap items-center gap-2 text-sm">
+                        {list.shareId ? "Remove? Its share link will stop working." : "Remove?"}
                         <button type="button" className="font-semibold text-rose-600 underline" onClick={() => void remove(list.id)}>Yes</button>
                         <button type="button" className="underline" onClick={() => setConfirmRemove(null)}>No</button>
                       </span>
                     ) : (
-                      <button type="button" onClick={() => setConfirmRemove(list.id)} aria-label={`Remove ${list.title || "list"}`} className="rounded-full p-2 text-violet-500 hover:bg-violet-50 hover:text-rose-600">
-                        <Trash2 className="h-4 w-4" aria-hidden />
-                      </button>
+                      <span className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            trackEvent("share_opened", { kind: "account", from: "my_lists" });
+                            setShareTarget({ kind: "account", listId: list.id, title: list.title || "Untitled list" });
+                          }}
+                          aria-label={`Share ${list.title || "list"}`}
+                          className="rounded-full p-2 text-violet-500 hover:bg-violet-50 hover:text-violet-800"
+                        >
+                          <Share2 className="h-4 w-4" aria-hidden />
+                        </button>
+                        <button type="button" onClick={() => setConfirmRemove(list.id)} aria-label={`Remove ${list.title || "list"}`} className="rounded-full p-2 text-violet-500 hover:bg-violet-50 hover:text-rose-600">
+                          <Trash2 className="h-4 w-4" aria-hidden />
+                        </button>
+                      </span>
                     )}
                   </li>
                 ))}
               </ul>
             )}
+
+            {displayName !== undefined && (
+              <ProfileName
+                initial={displayName}
+                onSaved={(name) => {
+                  setDisplayName(name);
+                  setNotice(name ? "Name saved." : "Name removed. Your shared lists no longer show a name.");
+                }}
+                onUnauthenticated={sessionLost}
+              />
+            )}
           </>
         )}
+
+        <AnimatePresence>
+          {shareTarget && (
+            <ShareDialog
+              key="share"
+              target={shareTarget}
+              onClose={() => setShareTarget(null)}
+              onCopied={(message) => setNotice(message)}
+              onChanged={load}
+            />
+          )}
+        </AnimatePresence>
 
         <section className="glass-card-strong space-y-4 rounded-2xl p-5" aria-labelledby="privacy-heading">
           <h2 id="privacy-heading" className="text-lg font-bold text-violet-950">Your data</h2>
@@ -202,7 +269,7 @@ export default function AccountPage() {
             <summary className="cursor-pointer text-sm font-semibold text-rose-700">Delete my account</summary>
             <div className="mt-3 space-y-3 text-sm text-violet-900">
               <p>
-                This permanently deletes your saved lists, your account and your email address from PortalGo, and signs you out everywhere. It can&apos;t be undone. Links you already shared keep working until they expire.
+                This permanently deletes your saved lists, your account, your name and your email address from PortalGo, and signs you out everywhere. It can&apos;t be undone. Your share links stop working at once; copies other people already saved stay with them.
               </p>
               <label className="block">
                 Type <strong>{DELETE_CONFIRMATION}</strong> to confirm
@@ -227,5 +294,72 @@ export default function AccountPage() {
         </section>
       </div>
     </main>
+  );
+}
+
+/** The optional name shown on shared lists, on links where the owner turns it on. */
+function ProfileName({
+  initial,
+  onSaved,
+  onUnauthenticated,
+}: {
+  initial: string | null;
+  onSaved: (name: string | null) => void;
+  onUnauthenticated: () => void;
+}) {
+  const [draft, setDraft] = useState(initial ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(next: string | null) {
+    if (next !== null) {
+      const check = checkDisplayName(next);
+      if (!check.ok) return setError(check.message);
+      next = check.value;
+    }
+    setSaving(true);
+    setError(null);
+    const r = await saveDisplayName(next);
+    setSaving(false);
+    if (!r.ok) {
+      if (r.unauthenticated) return onUnauthenticated();
+      return setError(r.message);
+    }
+    setDraft(r.displayName ?? "");
+    onSaved(r.displayName);
+  }
+
+  return (
+    <section className="glass-card-strong space-y-3 rounded-2xl p-5" aria-labelledby="name-heading">
+      <h2 id="name-heading" className="text-lg font-bold text-violet-950">Your name on shared lists</h2>
+      <p className="text-sm text-violet-700">
+        Optional. Shown as &ldquo;Shared by …&rdquo; only on links where you turn it on, to anyone with that link.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <input
+          aria-label="Your name on shared lists"
+          value={draft}
+          maxLength={DISPLAY_NAME_MAX * 2}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="e.g. Sam"
+          autoComplete="nickname"
+          className="min-w-0 flex-1 rounded-xl border border-violet-200 bg-white/80 px-3 py-2 text-sm"
+        />
+        <button
+          type="button"
+          disabled={saving || !draft.trim() || draft.trim() === initial}
+          onClick={() => void save(draft)}
+          className="btn-secondary rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+        {initial && (
+          <button type="button" disabled={saving} onClick={() => void save(null)} className="rounded-xl px-3 py-2 text-sm underline text-violet-700">
+            Remove name
+          </button>
+        )}
+      </div>
+      {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
+    </section>
   );
 }

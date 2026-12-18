@@ -148,6 +148,9 @@ real links, and sample output is always labelled "Demo data" in the UI.
   change, so stale results aren't served.
 - Cached place details (hours, ratings) can age up to the TTL; that is the trade-off for cost.
 - Ids are random UUIDs and lists contain only public data (no email).
+- **Share links from accounts** (`/s/{shareId}`) are separate: they point at the owner's saved copy and last until
+  the owner stops sharing, not 30 days. Design and privacy rules: `docs/accounts.md` → Sharing. Counters in
+  `metric_counters`: `list_shared`, `share_stopped`, `shared_list_opened`, `shared_list_saved`.
 
 ## What a run record contains
 
@@ -315,7 +318,7 @@ ever included.**
 | `generation_started` | Pipeline request sent | `platform` |
 | `generation_succeeded` | Result received | `platform`, `places_count`, `geocoded_count`, `duration_ms` |
 | `generation_failed` | Error received (includes refusals) | `platform`, `error_code`, `retryable`, `duration_ms` |
-| `places_viewed` | Result page loaded | `is_demo`, `places_count`, `geocoded_count` |
+| `places_viewed` | Result page loaded | `is_demo`, `places_count`, `geocoded_count`, `shared` (opened from a share link) |
 | `place_selection_changed` | A place or "select all" toggled | `action`, `selected_count`, `total_count` |
 | `export_opened` | "Save to Google Maps" clicked | `selected_count` |
 | `export_completed` | KML / copy / tabs succeeded | `method`, `place_count` |
@@ -324,22 +327,28 @@ ever included.**
 | `experiment_exposure` | Visitor first sees their email-gate arm (once per session, only while running) | `experiment`, `variant` |
 | `email_gate_shown` / `email_gate_dismissed` | Email asked for at export (treatment arm) / closed without submitting | `position` |
 | `feedback_submitted` | A rating, report, suggestion or survey answer was sent (never the text) | `feedback_type`, `rating` |
-| `list_opened` | A saved list was opened | `source` (`session` / `local` = this browser; `server` / `supabase` = **not** in this browser), `is_demo` |
+| `list_opened` | A saved list was opened | `source` (`session` / `local` = this browser; `server` / `supabase` = **not** in this browser; `account` = the person's saved copy; `shared` = from someone's share link, with `named`), `is_demo` |
 | `survey_shown` / `survey_answered` | The research survey appeared / one of its questions was answered | `survey` (`pmf` / `price`), `answer`, `price_usd` |
 | `waitlist_joined` | An email was left for a possible paid plan | `price_usd` |
 | `sign_in_started` / `sign_in_succeeded` / `sign_in_failed` | Account sign-in (only when accounts are on) | `method` (`google` / `apple` / `email_link` / `password` / `demo`), `error_code` on failure (the provider's `auth/...` code, never an email) |
 | `sign_out` | Signed out | `everywhere` (true for "all devices") |
 | `list_saved` | A list was saved to the account | `source` (`auto` after generating / `button` on the list page) |
-| `lists_claimed` | Lists from this browser were added to the account | `count`, `expired_count` |
+| `lists_claimed` | Lists from this browser were added to the account | `count`, `expired_count`, `shared_count` |
 | `account_exported` / `account_deleted` | Data download / account deletion | — |
+| `share_opened` | The Share window was opened | `kind` (`account` = lasting link / `plain` = the list's 30-day link / `forward` = re-sharing a share link), `from` |
+| `share_link_created` | A lasting share link was created | `show_name` |
+| `share_link_copied` | A link was copied or sent through the phone's share sheet | `method` (`copy` / `native`), `kind` |
+| `share_name_toggled` / `share_stopped` | "Show my name" changed / a link was turned off | `on` |
+| `shared_list_saved` | Someone saved a list from a share link to their account | `source` |
 
 `email_submitted` also carries `position` (`before_result` | `at_export`). While the email-gate
 experiment is running, every event additionally carries `exp_email_gate` = `control` | `treatment`.
 See `docs/experiments.md` for how to analyse them.
 
 Funnel (GA4 Explore → Funnel exploration): `link_submitted` → `generation_succeeded` →
-`places_viewed` → `export_completed`. Page views are collected automatically. There is no share
-button yet, so no share event.
+`places_viewed` → `export_completed`. Page views are collected automatically. Sharing funnel:
+`share_opened` → `share_link_created` → `share_link_copied` → (recipient) `list_opened` with `source=shared` →
+`shared_list_saved`.
 
 ## Health check
 

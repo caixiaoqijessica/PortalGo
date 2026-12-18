@@ -11,6 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { getFirestoreDb } from "../firebase-admin";
+import { LIST_LINK_DAYS } from "../share/links";
 import type { Itinerary } from "../types";
 import { canonicalizeVideoUrl } from "./url-key";
 
@@ -19,7 +20,8 @@ export const PIPELINE_VERSION = "1";
 
 const CACHE = "result_cache";
 const ITINERARIES = "itineraries";
-export const SHARE_LINK_TTL_DAYS = 30;
+/** How long a list's own link (`/places/{id}`) works on other devices. The Share dialog shows the date. */
+export const SHARE_LINK_TTL_DAYS = LIST_LINK_DAYS;
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

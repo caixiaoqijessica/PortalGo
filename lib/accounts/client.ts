@@ -4,7 +4,7 @@
  * the session is gone (expired, cancelled on another device) so it can sign the person out of the UI.
  */
 import { MAX_CLAIM_IDS } from "./limits";
-import type { ClaimResult, ListMeta } from "./types";
+import type { ClaimResult, ListMeta, ShareState } from "./types";
 
 export type Failure = { ok: false; status: number; message: string; unauthenticated: boolean };
 export type Result<T> = ({ ok: true } & T) | Failure;
@@ -42,12 +42,23 @@ export async function fetchMyLists(): Promise<Result<{ lists: ListMeta[] }>> {
 
 const emptyClaim = (): ClaimResult => ({ saved: [], alreadySaved: [], rejectedFull: [], notFound: [] });
 
-/** Add lists to the account by id, in requests the server accepts, and merge the answers. */
-export async function claimLists(ids: string[]): Promise<Result<{ result: ClaimResult }>> {
-  const unique = [...new Set(ids)];
+/**
+ * Add lists to the account, by list id and by share id (a list someone shared), in requests the
+ * server accepts, and merge the answers.
+ */
+export async function claimLists(ids: string[], shareIds: string[] = []): Promise<Result<{ result: ClaimResult }>> {
+  const all = [
+    ...[...new Set(ids)].map((id) => ({ kind: "ids" as const, id })),
+    ...[...new Set(shareIds)].map((id) => ({ kind: "shareIds" as const, id })),
+  ];
   const merged = emptyClaim();
-  for (let i = 0; i < unique.length; i += MAX_CLAIM_IDS) {
-    const r = await request<ClaimResult>("/api/account/lists", json({ ids: unique.slice(i, i + MAX_CLAIM_IDS) }));
+  for (let i = 0; i < all.length; i += MAX_CLAIM_IDS) {
+    const chunk = all.slice(i, i + MAX_CLAIM_IDS);
+    const body = {
+      ids: chunk.filter((c) => c.kind === "ids").map((c) => c.id),
+      shareIds: chunk.filter((c) => c.kind === "shareIds").map((c) => c.id),
+    };
+    const r = await request<ClaimResult>("/api/account/lists", json(body));
     if (!r.ok) return r;
     merged.saved.push(...r.data.saved);
     merged.alreadySaved.push(...r.data.alreadySaved);
@@ -60,6 +71,47 @@ export async function claimLists(ids: string[]): Promise<Result<{ result: ClaimR
 export async function removeList(id: string): Promise<Result<object>> {
   const r = await request<unknown>(`/api/account/lists/${encodeURIComponent(id)}`, { method: "DELETE" });
   return r.ok ? { ok: true } : r;
+}
+
+export type ShareInfo = ShareState & { path: string };
+
+const shareUrl = (listId: string) => `/api/account/lists/${encodeURIComponent(listId)}/share`;
+
+/** Share a list by link (or get its existing link). */
+export async function shareList(listId: string, showName: boolean): Promise<Result<{ share: ShareInfo }>> {
+  const r = await request<ShareInfo>(shareUrl(listId), json({ showName }));
+  return r.ok ? { ok: true, share: r.data } : r;
+}
+
+/** Show or hide the owner's name on a shared list's link. */
+export async function setShareShowName(listId: string, showName: boolean): Promise<Result<{ share: ShareInfo }>> {
+  const r = await request<ShareInfo>(shareUrl(listId), { ...json({ showName }), method: "PATCH" });
+  return r.ok ? { ok: true, share: r.data } : r;
+}
+
+/** Stop sharing: the link stops working at once. */
+export async function stopSharingList(listId: string): Promise<Result<object>> {
+  const r = await request<unknown>(shareUrl(listId), { method: "DELETE" });
+  return r.ok ? { ok: true } : r;
+}
+
+export type AccountSummary = {
+  email: string | null;
+  emailVerified: boolean;
+  provider: string;
+  listCount: number | null;
+  displayName: string | null;
+};
+
+export async function fetchAccount(): Promise<Result<{ account: AccountSummary }>> {
+  const r = await request<AccountSummary>("/api/account");
+  return r.ok ? { ok: true, account: r.data } : r;
+}
+
+/** Set (or, with null, clear) the name shown on shared lists where the owner turns it on. */
+export async function saveDisplayName(displayName: string | null): Promise<Result<{ displayName: string | null }>> {
+  const r = await request<{ displayName: string | null }>("/api/account", { ...json({ displayName }), method: "PATCH" });
+  return r.ok ? { ok: true, displayName: r.data.displayName } : r;
 }
 
 export async function deleteAccount(confirm: string): Promise<Result<object>> {

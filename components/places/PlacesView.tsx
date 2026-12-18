@@ -1,0 +1,303 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { ExternalLink, MapPin, RotateCcw, Users } from "lucide-react";
+import { ExtractedPlaceRow } from "@/components/ExtractedPlaceRow";
+import { GoogleMapsExportModal } from "@/components/GoogleMapsExportModal";
+import { MapPreview } from "@/components/MapPreview";
+import { Toast, useToast } from "@/components/ui/Toast";
+import { ProductSurvey } from "@/components/ProductSurvey";
+import { fetchSurveyConfig, markSurveyShown, surveyOnCooldown } from "@/lib/survey/client";
+import { trackEvent } from "@/lib/analytics";
+import { EmailCaptureModal } from "@/components/EmailCaptureModal";
+import { EMAIL_STORAGE_KEY } from "@/components/EmailGateInput";
+import { SaveListButton } from "@/components/auth/SaveListButton";
+import { ShareButton } from "@/components/share/ShareButton";
+import { FeedbackBar } from "@/components/FeedbackBar";
+import { ReportPlaceModal } from "@/components/ReportPlaceModal";
+import { useDemoMode } from "@/hooks/useDemoMode";
+import { useEmailGateVariant } from "@/hooks/useEmailGateVariant";
+import { isVerifiedAccount, useSession } from "@/hooks/useSession";
+import { isValidEmail } from "@/lib/email-utils";
+import { sendFeedback } from "@/lib/feedback/client";
+import { isUnknownLocation, resolvePlacesPageTitle } from "@/lib/places-list-title";
+import type { Itinerary, Place } from "@/lib/types";
+
+function attractionPlaces(places: Place[]): Place[] {
+  return places.filter((p) => !p.isHotel && !p.isActivity);
+}
+
+/** Set when the list was opened from someone's share link (`/s/{shareId}`). */
+export type SharedContext = { shareId: string; sharedBy: string | null };
+
+/**
+ * A places list: rows, map, selection and export to Google Maps. Used for a person's own list
+ * (`/places/{id}`) and for a list someone shared (`/s/{shareId}`). Render with `key={itinerary.id}`
+ * so the selection resets when the list changes.
+ */
+export function PlacesView({ itinerary: loaded, shared }: { itinerary: Itinerary; shared?: SharedContext }) {
+  const toast = useToast();
+  const demoMode = useDemoMode();
+  // Sample data normally collects no feedback; in demo mode it does, so the loop can be shown live.
+  const sampleOnly = Boolean(loaded.isDemo) && !demoMode;
+  const places = useMemo(() => attractionPlaces(loaded.places), [loaded]);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set(places.map((p) => p.id)));
+  const [exportOpen, setExportOpen] = useState(false);
+  const [highlightedPlaceId, setHighlightedPlaceId] = useState<string | null>(null);
+  // Email-gate experiment: in the "treatment" arm the email is asked for here, at export.
+  const { variant: gateVariant } = useEmailGateVariant();
+  // A signed-in person is already identified by their account, so the gate never applies to them.
+  const signedIn = isVerifiedAccount(useSession());
+  const [emailGateOpen, setEmailGateOpen] = useState(false);
+  const [reportName, setReportName] = useState<string | null>(null);
+  // Research survey: offered once, right after a successful export (see ProductSurvey).
+  const exportedRef = useRef(false);
+  const [survey, setSurvey] = useState<{ open: boolean; pricePointUsd: number | null }>({
+    open: false,
+    pricePointUsd: null,
+  });
+
+  useEffect(() => {
+    trackEvent("places_viewed", {
+      is_demo: Boolean(loaded.isDemo),
+      places_count: places.length,
+      geocoded_count: places.filter((p) => p.lat != null).length,
+      shared: Boolean(shared),
+    });
+    // Once per list; `shared` never changes for a mounted view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded.id]);
+
+  const selectedPlaces = useMemo(() => places.filter((p) => checkedIds.has(p.id)), [places, checkedIds]);
+
+  const allSelected = places.length > 0 && places.every((p) => checkedIds.has(p.id));
+
+  const toggleAll = () => {
+    trackEvent("place_selection_changed", {
+      action: "toggle_all",
+      selected_count: allSelected ? 0 : places.length,
+      total_count: places.length,
+    });
+    if (allSelected) {
+      setCheckedIds(new Set());
+    } else {
+      setCheckedIds(new Set(places.map((p) => p.id)));
+    }
+  };
+
+  const togglePlace = (placeId: string, checked: boolean) => {
+    trackEvent("place_selection_changed", {
+      action: "toggle_one",
+      selected_count: checkedIds.size + (checked ? 1 : -1),
+      total_count: places.length,
+    });
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(placeId);
+      else next.delete(placeId);
+      return next;
+    });
+  };
+
+  const pageTitle = useMemo(() => resolvePlacesPageTitle(loaded), [loaded]);
+
+  /** Offer the survey after an export, if it is running, not on cooldown, and not sample data. */
+  const maybeStartSurvey = async () => {
+    if (loaded.isDemo || surveyOnCooldown()) return;
+    const config = await fetchSurveyConfig();
+    if (!config.enabled) return;
+    markSurveyShown();
+    trackEvent("survey_shown");
+    setSurvey({ open: true, pricePointUsd: config.pricePointUsd });
+  };
+
+  const handleExportClose = () => {
+    setExportOpen(false);
+    if (exportedRef.current) {
+      exportedRef.current = false;
+      // Let the export dialog finish closing before the next one opens.
+      setTimeout(() => void maybeStartSurvey(), 500);
+    }
+  };
+
+  const openExport = () => {
+    trackEvent("export_opened", { selected_count: selectedPlaces.length });
+    setExportOpen(true);
+  };
+
+  const handleExportClick = () => {
+    let storedEmail = "";
+    try {
+      storedEmail = localStorage.getItem(EMAIL_STORAGE_KEY) ?? "";
+    } catch {
+      // Storage blocked: treat as "no email yet".
+    }
+    if (gateVariant === "treatment" && !signedIn && !isValidEmail(storedEmail)) {
+      trackEvent("email_gate_shown", { position: "at_export" });
+      setEmailGateOpen(true);
+      return;
+    }
+    openExport();
+  };
+
+  return (
+    <main className="flex-1 pb-28">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-8 space-y-6">
+        <div className="glass-card-strong rounded-2xl p-5 md:p-6 space-y-3">
+          <div className="flex items-center gap-2 text-violet-500 text-sm font-semibold">
+            <MapPin className="h-4 w-4" />
+            Extracted places
+          </div>
+          <h1 className="text-2xl md:text-3xl font-bold text-violet-950">{pageTitle}</h1>
+          {!isUnknownLocation(loaded.destination) && <p className="text-violet-600">{loaded.destination}</p>}
+          {shared && (
+            <p
+              className="inline-flex items-center gap-2 rounded-full bg-violet-100/80 px-3 py-1 text-sm font-medium text-violet-800"
+              data-testid="shared-by"
+            >
+              <Users className="h-4 w-4" aria-hidden />
+              {shared.sharedBy ? `Shared by ${shared.sharedBy}` : "Shared with you"}
+            </p>
+          )}
+          {loaded.isDemo && (
+            <p
+              role="status"
+              className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-900"
+            >
+              Demo data — this is a sample list, not places extracted from a real link.
+            </p>
+          )}
+          <a
+            href={loaded.videoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-sm text-violet-600 hover:text-violet-800 transition-colors truncate max-w-full"
+          >
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{loaded.videoUrl}</span>
+          </a>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-violet-700">
+            {places.length} place{places.length !== 1 ? "s" : ""} found
+          </p>
+          <button
+            type="button"
+            onClick={toggleAll}
+            className="text-sm font-semibold text-violet-600 hover:text-violet-800 transition-colors"
+          >
+            {allSelected ? "Deselect all" : "Select all"}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-6 lg:gap-8">
+          <div className="space-y-3 min-w-0">
+            {places.map((place, index) => (
+              <ExtractedPlaceRow
+                key={place.id}
+                place={place}
+                index={index}
+                destination={loaded.destination}
+                checked={checkedIds.has(place.id)}
+                onCheckedChange={(checked) => togglePlace(place.id, checked)}
+                onSelect={() => setHighlightedPlaceId(place.id)}
+                onReport={sampleOnly ? undefined : () => setReportName(place.name)}
+              />
+            ))}
+            {/* No feedback on sample data: it would pollute the quality signals. Demo mode is the
+                exception: its data is throwaway, and the feedback loop is worth showing. */}
+            {!sampleOnly && <FeedbackBar itineraryId={loaded.id} />}
+          </div>
+
+          <div className="lg:sticky lg:top-8 h-fit space-y-4 min-w-0">
+            <MapPreview
+              places={places}
+              destination={loaded.destination}
+              highlightedPlaceId={highlightedPlaceId}
+              onPinClick={setHighlightedPlaceId}
+            />
+            <ShareButton itinerary={loaded} shareId={shared?.shareId} onCopied={(msg) => toast.show(msg)} />
+            <SaveListButton itineraryId={loaded.id} isDemo={Boolean(loaded.isDemo)} shareId={shared?.shareId} />
+            <Link
+              href="/"
+              onClick={() => trackEvent("start_over_clicked")}
+              className="flex items-center justify-center gap-2 w-full rounded-xl px-4 py-3 text-sm font-semibold text-violet-600 hover:text-violet-800 hover:bg-white/50 transition-colors"
+            >
+              <RotateCcw className="h-4 w-4" />
+              {shared ? "Make your own list" : "Start Over"}
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      <div className="fixed bottom-0 inset-x-0 z-40 border-t border-violet-200/60 bg-white/90 backdrop-blur-md py-4">
+        <div className="max-w-6xl mx-auto px-4 md:px-6 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-violet-800">{selectedPlaces.length} selected</p>
+          <button
+            type="button"
+            onClick={handleExportClick}
+            disabled={selectedPlaces.length === 0}
+            className="btn-primary rounded-full px-8 py-3 w-full sm:w-auto disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Save to Google Maps
+          </button>
+        </div>
+      </div>
+
+      <GoogleMapsExportModal
+        open={exportOpen}
+        onClose={handleExportClose}
+        places={selectedPlaces}
+        destination={loaded.destination}
+        listName={pageTitle}
+        onSuccess={(msg) => toast.show(msg)}
+        onExported={(method) => {
+          // How many of the extracted places the user kept: our extraction-quality proxy.
+          if (sampleOnly) return;
+          exportedRef.current = true;
+          void sendFeedback({
+            type: "export_outcome",
+            itineraryId: loaded.id,
+            keptCount: selectedPlaces.length,
+            totalCount: places.length,
+            method,
+          });
+        }}
+      />
+
+      <EmailCaptureModal
+        open={emailGateOpen}
+        onClose={() => {
+          trackEvent("email_gate_dismissed", { position: "at_export" });
+          setEmailGateOpen(false);
+        }}
+        onSubmitted={() => {
+          trackEvent("email_submitted", { position: "at_export" });
+          setEmailGateOpen(false);
+          openExport();
+        }}
+      />
+
+      <ProductSurvey
+        open={survey.open}
+        itineraryId={loaded.id}
+        pricePointUsd={survey.pricePointUsd}
+        onClose={() => setSurvey((s) => ({ ...s, open: false }))}
+      />
+
+      <ReportPlaceModal
+        placeName={reportName}
+        itineraryId={loaded.id}
+        onClose={() => setReportName(null)}
+        onSent={() => {
+          setReportName(null);
+          toast.show("Thanks — we'll use this to improve extraction.");
+        }}
+      />
+
+      <Toast message={toast.message} visible={toast.visible} onHide={toast.hide} />
+    </main>
+  );
+}

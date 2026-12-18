@@ -22,7 +22,10 @@ export async function GET(request: Request, { params }: Context) {
   }
 }
 
-/** DELETE /api/account/lists/:id: remove a list from the account (the public share link is untouched). */
+/**
+ * DELETE /api/account/lists/:id: remove a list from the account. Its share link (`/s/…`) stops working;
+ * the list's own 30-day link (`/places/…`), which anyone who made the list has, is untouched.
+ */
 export async function DELETE(request: Request, { params }: Context) {
   const guard = await guardAccount(request, { mutating: true, verifiedOnly: true });
   if (!guard.ok) return guard.response;

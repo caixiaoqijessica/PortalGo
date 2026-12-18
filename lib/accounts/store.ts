@@ -15,52 +15,30 @@
  *
  * Every function takes the account's uid from the verified session, never from the client.
  * Saved lists never contain `extractionDebug` (raw caption text we don't need to keep).
+ *
+ * Share links (`shares/{shareId}`) live in ./shares.ts; removing a list or the account ends its link.
  */
 import { deleteLeadByEmail, getFirestoreDb, getLeadByEmail } from "../firebase-admin";
 import { getItineraryById, isItineraryId } from "../cache/result-store";
 import { isDemoMode } from "../demo/mode";
 import type { Itinerary } from "../types";
 import type { AuthIdentity } from "../auth/server";
-import { MAX_CLAIM_IDS, MAX_SAVED_LISTS } from "./limits";
+import { MAX_CLAIM_IDS, MAX_SAVED_LISTS, isShareId } from "./limits";
+import { listRef, listsOf, shareRef, userRef, type ShareDoc, type UserDoc } from "./refs";
+import { deleteShareRecord, getSharedList } from "./shares";
 import type { ClaimResult, ListMeta, SaveResult } from "./types";
 
 export { MAX_CLAIM_IDS, MAX_SAVED_LISTS };
 export type { ClaimResult, ListMeta, SaveResult };
 
-const USERS = "users";
-const LISTS = "saved_lists";
-
-const UID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
-
-type UserDoc = {
-  email: string | null;
-  providers: string[];
-  createdAt: string;
-  lastLoginAt: string;
-  lists: ListMeta[];
-};
-
-function checkUid(uid: string): string {
-  // The uid becomes part of a document id; refuse anything that could change the path.
-  if (!UID_RE.test(uid)) throw new Error("invalid user id");
-  return uid;
-}
-
-function userRef(uid: string) {
-  return getFirestoreDb().collection(USERS).doc(checkUid(uid));
-}
-
-function listRef(uid: string, listId: string) {
-  return getFirestoreDb().collection(LISTS).doc(`${checkUid(uid)}_${listId}`);
-}
-
-function metaOf(itinerary: Itinerary, now: Date): ListMeta {
+function metaOf(itinerary: Itinerary, now: Date, fromShare: boolean): ListMeta {
   return {
     id: itinerary.id,
     title: String(itinerary.title ?? "").slice(0, 200),
     destination: String(itinerary.destination ?? "").slice(0, 100),
     placeCount: itinerary.places?.length ?? 0,
     savedAt: now.toISOString(),
+    ...(fromShare ? { from: "shared" as const } : {}),
   };
 }
 
@@ -111,11 +89,15 @@ export async function getUserLists(uid: string): Promise<ListMeta[]> {
   return newestFirst(((snap.data() as Partial<UserDoc>).lists ?? []) as ListMeta[]);
 }
 
-/** Save copies of these lists to the account, in one transaction. Idempotent per list id. */
+/**
+ * Save copies of these lists to the account, in one transaction. Idempotent per list id.
+ * `fromShares` names the lists that came from someone else's share link (labelled "Shared with you").
+ */
 export async function saveListsForUser(
   identity: Pick<AuthIdentity, "uid" | "email" | "provider">,
   itineraries: Itinerary[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  options: { fromShares?: ReadonlySet<string> } = {}
 ): Promise<SaveResult> {
   const ref = userRef(identity.uid);
   const iso = now.toISOString();
@@ -136,7 +118,7 @@ export async function saveListsForUser(
         result.rejectedFull.push(itinerary.id);
         continue;
       }
-      lists.push(metaOf(itinerary, now));
+      lists.push(metaOf(itinerary, now, options.fromShares?.has(itinerary.id) === true));
       have.add(itinerary.id);
       tx.set(listRef(identity.uid, itinerary.id), { payload: toStorable(itinerary), savedAt: iso });
       result.saved.push(itinerary.id);
@@ -159,30 +141,48 @@ export async function saveListsForUser(
 }
 
 /**
- * Copy lists the browser knows about into the account. Only lists that still exist in the server's
- * own store are copied, never content sent by the client.
+ * Copy lists into the account: by list id (lists this browser made, while their 30-day server copy
+ * exists) and by share id (lists someone shared, for as long as they share them). Content always
+ * comes from the server's own store, never from the client. At most MAX_CLAIM_IDS ids in all.
  */
 export async function claimLists(
   identity: Pick<AuthIdentity, "uid" | "email" | "provider">,
   ids: string[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  shareIds: string[] = []
 ): Promise<ClaimResult> {
-  const unique = [...new Set(ids)].slice(0, MAX_CLAIM_IDS);
+  const uniqueIds = [...new Set(ids)].slice(0, MAX_CLAIM_IDS);
+  const uniqueShares = [...new Set(shareIds)].slice(0, MAX_CLAIM_IDS - uniqueIds.length);
   const found: Itinerary[] = [];
   const notFound: string[] = [];
+  const fromShares = new Set<string>();
 
-  const loaded = await Promise.all(
-    unique.map(async (id) => (isItineraryId(id) ? getItineraryById(id) : null))
+  // Sample data is never saved on a real deployment: it is not the person's, and it is labelled as a
+  // sample. In demo mode EVERYTHING is sample data (and lives in memory), so saving it is what lets
+  // the demo show accounts at all.
+  const keep = (itinerary: Itinerary | null): itinerary is Itinerary =>
+    itinerary !== null && (!itinerary.isDemo || isDemoMode());
+
+  const byId = await Promise.all(
+    uniqueIds.map(async (id) => (isItineraryId(id) ? getItineraryById(id) : null))
   );
-  loaded.forEach((itinerary, i) => {
-    // Sample data is never saved on a real deployment: it is not the person's, and it is labelled as a
-    // sample. In demo mode EVERYTHING is sample data (and lives in memory), so saving it is what lets
-    // the demo show accounts at all.
-    if (itinerary && (!itinerary.isDemo || isDemoMode())) found.push(itinerary);
-    else notFound.push(unique[i]);
+  byId.forEach((itinerary, i) => {
+    if (keep(itinerary)) found.push(itinerary);
+    else notFound.push(uniqueIds[i]);
   });
 
-  const result = await saveListsForUser(identity, found, now);
+  // getSharedList checks the id's format itself before any lookup.
+  const byShare = await Promise.all(uniqueShares.map((shareId) => getSharedList(shareId)));
+  byShare.forEach((shared, i) => {
+    const itinerary = shared?.itinerary ?? null;
+    if (!keep(itinerary)) return void notFound.push(uniqueShares[i]);
+    if (!found.some((f) => f.id === itinerary.id)) {
+      found.push(itinerary);
+      fromShares.add(itinerary.id);
+    }
+  });
+
+  const result = await saveListsForUser(identity, found, now, { fromShares });
   return { ...result, notFound };
 }
 
@@ -200,17 +200,18 @@ export async function getSavedList(uid: string, listId: string): Promise<Itinera
   }
 }
 
-/** Remove one saved list. Returns false when the account had no such list. */
+/** Remove one saved list, and end its share link. Returns false when the account had no such list. */
 export async function deleteSavedList(uid: string, listId: string): Promise<boolean> {
   if (!isItineraryId(listId)) return false;
   const ref = userRef(uid);
   const snap = await ref.get();
-  const lists = ((snap.exists ? (snap.data() as Partial<UserDoc>).lists : []) ?? []) as ListMeta[];
-  if (!lists.some((l) => l.id === listId)) return false;
+  const meta = listsOf(snap.data()).find((l) => l.id === listId);
+  if (!meta) return false;
 
-  // Content first, index second: if the second step fails, the index points at nothing (harmless
-  // and retryable), rather than leaving content that no index can reach and account deletion
-  // would never find.
+  // Link first, content second, index last: if a later step fails, the index points at nothing
+  // (harmless and retryable), rather than leaving a live link, or content that no index can reach
+  // and account deletion would never find.
+  await deleteShareRecord(uid, meta.shareId);
   await listRef(uid, listId).delete();
   await getFirestoreDb().runTransaction(async (tx) => {
     const [fresh] = await tx.getAll(ref);
@@ -222,8 +223,16 @@ export async function deleteSavedList(uid: string, listId: string): Promise<bool
 
 export type AccountExport = {
   exportedAt: string;
-  account: { email: string | null; providers: string[]; createdAt: string | null; lastLoginAt: string | null };
+  account: {
+    email: string | null;
+    providers: string[];
+    createdAt: string | null;
+    lastLoginAt: string | null;
+    displayName: string | null;
+  };
   lists: Itinerary[];
+  /** The lists this person shares by link, and whether each link shows their name. */
+  shares: Array<{ shareId: string; listId: string; showName: boolean; createdAt: string | null }>;
   /** The email-lead record kept for this address (source, counts), if any. */
   lead: Record<string, unknown> | null;
 };
@@ -239,6 +248,20 @@ export async function exportAccountData(
   const lists = (await Promise.all(metas.map((m) => getSavedList(identity.uid, m.id)))).filter(
     (l): l is Itinerary => l !== null
   );
+  const shares = await Promise.all(
+    metas
+      .filter((m): m is ListMeta & { shareId: string } => isShareId(m.shareId))
+      .map(async (m) => {
+        const snap = await shareRef(m.shareId).get();
+        const share = snap.data() as Partial<ShareDoc> | undefined;
+        return {
+          shareId: m.shareId,
+          listId: m.id,
+          showName: share?.showName === true,
+          createdAt: typeof share?.createdAt === "string" ? share.createdAt : null,
+        };
+      })
+  );
   return {
     exportedAt: now.toISOString(),
     account: {
@@ -246,15 +269,18 @@ export async function exportAccountData(
       providers: doc.providers ?? [],
       createdAt: doc.createdAt ?? null,
       lastLoginAt: doc.lastLoginAt ?? null,
+      displayName: typeof doc.displayName === "string" && doc.displayName ? doc.displayName : null,
     },
     lists,
+    shares,
     lead: identity.email ? await getLeadByEmail(identity.email) : null,
   };
 }
 
 /**
- * Delete everything we store for the account: every saved list, the account record and the email
- * lead. Idempotent, so a failed attempt can simply be repeated. The caller deletes the sign-in
+ * Delete everything we store for the account: every share link, every saved list, the account record
+ * (with its display name) and the email lead. Links go first, so none outlives a failed attempt.
+ * Idempotent, so a failed attempt can simply be repeated. The caller deletes the sign-in
  * identity AFTER this succeeds: the other order could leave data behind with no way left to ask for
  * its deletion.
  *
@@ -266,7 +292,10 @@ export async function deleteAccountData(
 ): Promise<void> {
   const ref = userRef(identity.uid);
   const snap = await ref.get();
-  const lists = ((snap.exists ? (snap.data() as Partial<UserDoc>).lists : []) ?? []) as ListMeta[];
+  const lists = listsOf(snap.data());
+  for (const meta of lists) {
+    await deleteShareRecord(identity.uid, meta.shareId);
+  }
   for (const meta of lists) {
     await listRef(identity.uid, meta.id).delete();
   }

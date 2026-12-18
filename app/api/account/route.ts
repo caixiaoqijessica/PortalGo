@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { DELETE_CONFIRMATION } from "@/lib/accounts/limits";
+import { getDisplayName, setDisplayName } from "@/lib/accounts/shares";
 import { deleteAccountData, getUserLists } from "@/lib/accounts/store";
 import { getAuthBackend } from "@/lib/auth/server";
 import { guardAccount, jsonResponse } from "@/lib/auth/guard";
@@ -14,12 +15,38 @@ export async function GET(request: Request) {
 
   // Unverified accounts have no stored data yet, so there is nothing to look up.
   const lists = session.emailVerified ? await getUserLists(session.uid).catch(() => null) : [];
+  const displayName = session.emailVerified ? await getDisplayName(session.uid).catch(() => null) : null;
   return jsonResponse({
     email: session.email,
     emailVerified: session.emailVerified,
     provider: session.provider,
     listCount: lists ? lists.length : null,
+    displayName,
   });
+}
+
+/**
+ * PATCH /api/account { displayName: string | null }
+ *
+ * Set or clear the name shown on lists this person shares, on links where they turn it on. The name
+ * is checked here (length, no email or link, not "PortalGo"); the browser's check is only a courtesy.
+ */
+export async function PATCH(request: Request) {
+  const guard = await guardAccount(request, { mutating: true, verifiedOnly: true });
+  if (!guard.ok) return guard.response;
+
+  const body = await request.json().catch(() => null);
+  if (!body || !("displayName" in body)) {
+    return jsonResponse({ error: "Send displayName (a name, or null to clear it).", code: "BAD_REQUEST" }, 400);
+  }
+
+  try {
+    const outcome = await setDisplayName(guard.session.uid, body.displayName);
+    if (!outcome.ok) return jsonResponse({ error: outcome.message, code: "INVALID_NAME" }, 400);
+    return jsonResponse({ displayName: outcome.displayName });
+  } catch {
+    return jsonResponse({ error: "We couldn't save your name right now. Please try again.", code: "SAVE_FAILED" }, 503);
+  }
 }
 
 /**

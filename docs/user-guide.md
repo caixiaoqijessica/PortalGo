@@ -30,7 +30,25 @@ On the result page you can:
 - **Copy Google Maps Search Links**, one per place, to paste into notes or a chat.
 - **Download KML + import to My Maps**: downloads a map file, then import it into Google My Maps
   (*My Maps → Create new map → Import*). It appears in Google Maps under *Saved → Maps*.
-- **Copy Share Link**, so someone else, or you on another device, can open the same list.
+- **Share**, so someone else, or you on another device, can open the same list. Copy the link, or on a phone use
+  the share sheet.
+
+### Sharing a list
+
+- **Without an account**, the link works for 30 days after the list was made. The Share window shows the date.
+- **With an account**, **Share → Create link** makes a link that keeps working until you stop it. You can also share
+  from **My lists**.
+  - **Show my name** puts "Shared by …" on the list, using the name you set on My lists. It's off unless you turn
+    it on, and you can turn it off at any time.
+  - **Stop sharing** turns the link off at once. If you share again later, you get a new link; the old one stays
+    off. Removing the list or deleting your account also turns its link off.
+  - People who already saved your list keep their own copy.
+
+### Saving a list someone sent you
+
+Open the link. The list stays in this browser. To keep it on all your devices, **sign in** and press **Save to my
+account**; it appears on My lists as "Shared with you". If you sign in later, PortalGo offers to add the lists in
+this browser, including shared ones, for as long as they are still shared.
 
 ## An account (optional)
 
@@ -41,8 +59,11 @@ time.
 - **Sign in with** Google, Apple, a link we email you (no password), or an email and password. A new password
   account must verify its email address first: open the link we send, then sign in again.
 - **My lists** (from the account menu) shows your saved lists. Lists made in this browser before you signed in
-  can be added with one click. A list only joins your account if it is still available on our servers; shared
-  lists expire after 30 days, so add them soon.
+  can be added with one click. A list only joins your account if it is still available on our servers: a list's
+  own link expires 30 days after it was made, so add those soon; a list someone shared with you can be added for as
+  long as they keep sharing it.
+- **Share** a list from its page or from My lists (see [Sharing a list](#sharing-a-list)), and set the optional
+  name shown on lists you share.
 - An account holds up to **100** lists. Remove some to make room.
 - **Sign out** signs you out on this browser. **Sign out of all devices** signs you out everywhere.
 
@@ -87,8 +108,12 @@ still on the list.
   Firebase Authentication, not by us), and a private copy of each list you save. From **My lists** you can
   **download all of it** as one file and **delete your account**, which removes your saved lists, your account
   record and your email address, and signs you out everywhere. Usage counters use a one-way hash of your email and
-  expire after 48 hours, so deleting your account does not reset a daily limit. A link you already shared keeps
-  working until it expires.
+  expire after 48 hours, so deleting your account does not reset a daily limit.
+- **Sharing:** if you set a name for shared lists, we keep it with your account. **Anyone with a link where you
+  turned "Show my name" on sees that name**, and nothing else about you (not your email). Your share links stop
+  working when you stop sharing, remove the list or delete your account; copies other people already saved stay
+  with them. A list's own 30-day link (`/places/…`) keeps working until it expires. The download from My lists
+  includes your name and your share links.
 - **Videos:** we keep the link you submitted and what we found in it, to fix problems and to make the same
   video faster next time. Don't submit links you'd want to keep private.
 - **Usage:** we count visits and key steps (for example "list created") with Google Analytics. No emails or

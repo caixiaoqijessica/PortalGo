@@ -122,7 +122,7 @@ test("an unverified account can see its own summary but not the data routes", as
   await signInAs(UNVERIFIED);
   const summary = await call(account.GET);
   assert.equal(summary.status, 200);
-  assert.deepEqual(await summary.json(), { email: "pw@example.com", emailVerified: false, provider: "password", listCount: 0 });
+  assert.deepEqual(await summary.json(), { email: "pw@example.com", emailVerified: false, provider: "password", listCount: 0, displayName: null });
   for (const [name, run] of ROUTES.filter(([n]) => /export|lists/.test(n))) {
     const r = await run();
     assert.equal(r.status, 403, name);

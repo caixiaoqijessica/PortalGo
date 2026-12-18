@@ -6,6 +6,20 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Share a list by link, and save lists others share** (needs accounts on). **Share** on a list, or on My lists,
+  makes a link, `/s/{shareId}`, that anyone with it can open, and that works until the owner stops sharing, removes the
+  list or deletes the account; each ends it at once. The link has its own random id, points at the owner's private
+  copy without holding content, and renders per request; share pages are `noindex` and preview the title and place
+  count. An optional display name (checked: 1–40 characters, no email or link, not "PortalGo") appears as
+  "Shared by …" only on links where the owner turns it on. Whoever opens a link can save a copy to their account
+  ("Shared with you"), or keep it in the browser and add it after signing in, even after the list's own 30 days.
+  Without an account, Share offers the list's own 30-day link and its end date. Export and account deletion cover
+  share links and the name. The list page's UI moved into `components/places/PlacesView.tsx` so both pages use it;
+  the unused `components/ExportButtons.tsx` is gone. New counters `list_shared`, `share_stopped`,
+  `shared_list_opened`, `shared_list_saved` and GA4 events `share_opened`, `share_link_created`,
+  `share_link_copied`, `share_name_toggled`, `share_stopped`, `shared_list_saved` (no ids or names). Design and
+  privacy rules: `docs/accounts.md` → Sharing. Tests: 42 new (share store, display-name rules, link previews, the
+  share and name routes, saving through a link).
 - **Optional user accounts** (off by default: `NEXT_PUBLIC_ACCOUNTS_ENABLED`). Sign in with Google, Apple, an
   emailed link or email and password (verification and password reset included), through Firebase Authentication.
   The browser signs in with the Firebase SDK (loaded only on `/signin`, in-memory persistence) and trades a

@@ -74,8 +74,42 @@ export function listLocalItineraryIds(): string[] {
   return ids;
 }
 
-/** Where a list was found. `server`/`supabase` mean it was NOT in this browser's own storage; `account` means the signed-in person's own copy. */
-export type ItinerarySource = "session" | "local" | "server" | "supabase" | "account";
+const SHARED_FROM_KEY = "portalgo:shared-from";
+
+/**
+ * Remember that this browser's copy of a list came from a share link, so that signing in later can
+ * add it to the account through the link (which lasts as long as it is shared), not the list's own
+ * 30-day copy.
+ */
+export function rememberSharedFrom(listId: string, shareId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const map = readSharedFrom();
+    map[listId] = shareId;
+    localStorage.setItem(SHARED_FROM_KEY, JSON.stringify(map));
+  } catch {
+    // Storage blocked: the list can still be saved from the link itself.
+  }
+}
+
+/** listId -> shareId for lists this browser opened from a share link. */
+export function readSharedFrom(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(SHARED_FROM_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, unknown>).filter(
+        (e): e is [string, string] => typeof e[1] === "string"
+      )
+    );
+  } catch {
+    return {};
+  }
+}
+
+/** Where a list was found. `server`/`supabase` mean it was NOT in this browser's own storage; `account` means the signed-in person's own copy; `shared` means opened from someone's share link. */
+export type ItinerarySource = "session" | "local" | "server" | "supabase" | "account" | "shared";
 
 /** The cookie the server sets while a session exists: cheap to check before asking the account route. */
 function maybeSignedIn(): boolean {

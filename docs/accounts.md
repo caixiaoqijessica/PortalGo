@@ -14,7 +14,9 @@ account deletion. Design record: [decision 0001](decisions/0001-user-accounts.md
 |---|---|
 | **Sign in with** | Google · Apple · an emailed link (no password) · email and password (with email verification and password reset) |
 | **Saved lists** | A list made while signed in is saved automatically. Lists already in the browser can be added after signing in ("Add to my account?" on `/account`) |
-| **My lists** (`/account`) | Open or remove a list; download all data as JSON; sign out of all devices; delete the account |
+| **My lists** (`/account`) | Open, share or remove a list; set a display name; download all data as JSON; sign out of all devices; delete the account |
+| **Share a list** | **Share** on a list (or on My lists) makes a link, `/s/{shareId}`, that works until the owner stops sharing it. Optionally it shows the owner's display name ("Shared by Sam"). See [Sharing](#sharing) |
+| **Save a shared list** | Whoever opens a share link can keep it: signed in, with **Save to my account** (a copy labelled "Shared with you"); otherwise it stays in their browser and is offered to their account when they sign in |
 | **Quota** | A verified account uses the same per-email daily counter as a typed email, so signing in does not double anyone's allowance. The IP limit and the global budget still apply |
 | **Email gate** | Signed-in people (verified email) skip it, and are in neither arm of the email-gate experiment |
 
@@ -46,8 +48,9 @@ Firestore, server access only:
 
 | Document | Holds |
 |---|---|
-| `users/{uid}` | verified email, sign-in methods, created / last sign-in, and an index of saved lists (title, destination, count, date; max 100) |
+| `users/{uid}` | verified email, sign-in methods, created / last sign-in, optional `displayName`, and an index of saved lists (title, destination, count, date, and `shareId` / `showName` while shared, `from: "shared"` for a copy saved from someone's link; max 100) |
 | `saved_lists/{uid}_{listId}` | a private **copy** of one saved list. `extractionDebug` (raw caption text) is not kept |
+| `shares/{shareId}` | a share link: `ownerUid`, `listId`, `showName`, `createdAt`. **No content**: it points at the owner's copy |
 
 A copy, not a pointer to the public share document: the share copy expires after 30 days and is visible to
 anyone with the link, so deleting an account must never touch it, and holding someone's link must give no way to
@@ -55,7 +58,38 @@ take their list. Every lookup is keyed by the uid in the verified session, never
 
 A verified account also writes a `leads` document (`source: "account"`), so lead counts and generation counts stay
 consistent with email sign-ups. Account creation is counted in `metric_counters` (`account_created`,
-`lists_claimed`, `account_deleted`); those carry no identity. The run log still holds only a one-way email hash.
+`lists_claimed`, `account_deleted`, and for sharing `list_shared`, `share_stopped`, `shared_list_opened`,
+`shared_list_saved`); those carry no identity. The run log still holds only a one-way email hash.
+
+### Sharing
+
+Every finished list already has its own link, `/places/{listId}`, which works on other devices for 30 days
+(the server's copy in `itineraries/{id}`). Anyone who made the list has it, and nobody can turn it off. A **share
+link** is different:
+
+- **Its own random id** (`/s/{shareId}`, 16 random bytes, base64url), never the list id. The same list id can be in
+  several accounts (a cached result, or someone's saved copy), and a link must belong to one owner, whose name it may
+  show. Stopping and sharing again makes a new id, so an old link never comes back.
+- **Lasts until the owner stops it**, removes the list, or deletes the account; each of these ends it at once. The page
+  renders per request (`connection()`), so nothing serves a stale copy.
+- **Points at the owner's private copy** and opens only while the owner's list index still names it. The link record
+  is deleted *first* when stopping, removing a list or deleting an account, so a half-finished attempt leaves a dead
+  pointer, never a live link; repeating finishes the job.
+- **Shows a name only by choice.** `sharedBy` is the owner's *current* display name, and only if they turned "Show my
+  name" on for that link. Changing or clearing the name changes every link at once. Names are checked on the server:
+  1–40 characters, no email address or web link, nothing invisible, and not "PortalGo".
+- **Never reveals who the owner is** beyond that name: no uid, no email. Every "no" (never existed, stopped, list
+  removed, account deleted) shows the same page, so a stranger can't tell which links were real. A store outage shows
+  "try again", not "not found".
+- **`noindex`.** Share pages ask search engines not to index or follow them; they are "anyone with the link", not
+  public listings. A pasted link previews the list's title and place count.
+- **Saving someone's list** copies it from the owner's copy, through the link (`POST /api/account/lists` with
+  `shareIds`), so it works however old the list is. The browser's word is never taken for the content. The copy is
+  the saver's: the owner stopping later doesn't take it away. A visitor's browser remembers which link a list came
+  from, so signing in later can still add it after 30 days.
+
+Without an account (or with accounts off), **Share** offers the list's own `/places/` link and says until when it
+works.
 
 ### Privacy rules the code enforces
 
@@ -64,8 +98,9 @@ consistent with email sign-ups. Account creation is counted in `metric_counters`
   whoever really owns that address.
 - Every wrong-credentials failure shows the same sentence, and "email already in use" does not confirm that an
   account exists.
-- **Delete my account** removes, in this order: saved lists, the account record, the email lead, then the sign-in
-  identity (which ends every session on every device). If the last step fails the person is still signed in and
+- **Delete my account** removes, in this order: share links, saved lists, the account record (with the display
+  name), the email lead, then the sign-in identity (which ends every session on every device). Copies other people
+  already saved from a share link are theirs and stay. If the last step fails the person is still signed in and
   simply retries. Usage counters are keyed by a one-way hash and expire after 48 hours, so deleting a lead does not
   reset anyone's daily quota.
 - Plain sign-out only clears *this browser's* cookies. **Sign out of all devices** (and account deletion) cancels
@@ -139,11 +174,15 @@ in Safari before relying on it.
 
 - **Is it healthy?** `account_created`, `lists_claimed` and `account_deleted` are daily counters in
   `metric_counters`. A save that fails after generation is the degrading code `LIST_SAVE_FAILED` in the run log
-  (the list is still delivered); a full account is *not* counted as a fault.
+  (the list is still delivered); a full account is *not* counted as a fault. Sharing: `list_shared` (new links),
+  `share_stopped`, `shared_list_opened` (each open of a share page) and `shared_list_saved`.
 - **Sign-in endpoint rate limit:** the counters fail **open** (a Firestore outage must not lock everyone out; every
   token is still fully verified).
 - **Turning it off in an incident:** set `NEXT_PUBLIC_ACCOUNTS_ENABLED=false` and redeploy. Anonymous use is
-  unaffected. People's data stays in place.
+  unaffected. People's data stays in place. Share links answer "this link isn't working" while accounts are off and
+  work again when they are back on.
 - **A person asks for their data or deletion:** they can do both themselves from `/account`. If they cannot sign in,
-  delete the Firebase user in the console, the `users/{uid}` document, its `saved_lists/{uid}_*` documents, and the
-  matching `leads` document.
+  delete the Firebase user in the console, the `shares/*` documents whose `ownerUid` is theirs, the `users/{uid}`
+  document, its `saved_lists/{uid}_*` documents, and the matching `leads` document.
+- **A share link is being abused** (for example spam under an offensive name): delete its `shares/{shareId}`
+  document. The link stops working at once; the owner can share again with a new link.

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { claimLists } from "@/lib/accounts/client";
 import type { ListMeta } from "@/lib/accounts/types";
-import { listLocalItineraryIds } from "@/lib/itinerary-store";
+import { listLocalItineraryIds, readSharedFrom } from "@/lib/itinerary-store";
 import { trackEvent } from "@/lib/analytics";
 
 const DISMISSED_KEY = "portalgo_claim_dismissed";
@@ -46,19 +46,27 @@ export function ClaimLists({
   async function add() {
     setBusy(true);
     setMessage(null);
-    const r = await claimLists(ids);
+    // A list opened from someone's share link is added through that link: it lasts as long as it is
+    // shared, while the list's own server copy expires after 30 days.
+    const sharedFrom = readSharedFrom();
+    const viaShare = ids.filter((id) => sharedFrom[id]);
+    const r = await claimLists(
+      ids.filter((id) => !sharedFrom[id]),
+      viaShare.map((id) => sharedFrom[id])
+    );
     setBusy(false);
     if (!r.ok) {
       if (r.unauthenticated) return onUnauthenticated();
       return setMessage(r.message);
     }
     const { saved, rejectedFull, notFound } = r.result;
-    trackEvent("lists_claimed", { count: saved.length, expired_count: notFound.length });
-    // Lists that could not be added (expired, or no room) are remembered as handled, so this banner
-    // does not come back for them every visit.
-    remember([...notFound, ...rejectedFull]);
+    trackEvent("lists_claimed", { count: saved.length, expired_count: notFound.length, shared_count: viaShare.length });
+    // Lists that could not be added (expired, no longer shared, or no room) are remembered as handled,
+    // so this banner does not come back for them every visit. Share ids are turned back into list ids.
+    const listIdOfShare = new Map(viaShare.map((id) => [sharedFrom[id], id]));
+    remember([...notFound.map((id) => listIdOfShare.get(id) ?? id), ...rejectedFull]);
     const parts = [`Added ${saved.length} list${saved.length === 1 ? "" : "s"}.`];
-    if (notFound.length) parts.push(`${notFound.length} had expired and couldn't be added.`);
+    if (notFound.length) parts.push(`${notFound.length} had expired or are no longer shared, so they couldn't be added.`);
     if (rejectedFull.length) parts.push(`${rejectedFull.length} didn't fit: an account holds up to 100 lists.`);
     setMessage(parts.join(" "));
     onDone();

@@ -33,7 +33,13 @@ export type AnalyticsEvent =
   | "list_saved"
   | "lists_claimed"
   | "account_exported"
-  | "account_deleted";
+  | "account_deleted"
+  | "share_opened"
+  | "share_link_created"
+  | "share_link_copied"
+  | "share_name_toggled"
+  | "share_stopped"
+  | "shared_list_saved";
 
 type Params = Record<string, string | number | boolean | null | undefined>;
 

@@ -6,6 +6,7 @@ import { BookmarkCheck, BookmarkPlus } from "lucide-react";
 import { useDemoMode } from "@/hooks/useDemoMode";
 import { isVerifiedAccount, refreshSession, useSession } from "@/hooks/useSession";
 import { claimLists, fetchMyLists } from "@/lib/accounts/client";
+import { sharePath } from "@/lib/accounts/limits";
 import { trackEvent } from "@/lib/analytics";
 
 type State = "checking" | "unsaved" | "saving" | "saved" | "full" | "expired" | "error";
@@ -13,8 +14,18 @@ type State = "checking" | "unsaved" | "saving" | "saved" | "full" | "expired" | 
 /**
  * On a list page: for a signed-in person, save this list to their account (or show that it is);
  * for a visitor, a quiet invitation to sign in. Nothing at all while accounts are off or for sample data.
+ * With `shareId` (opened from someone's share link), the list is saved through that link, which works
+ * for as long as it is shared, and the visitor comes back to the same link after signing in.
  */
-export function SaveListButton({ itineraryId, isDemo }: { itineraryId: string; isDemo: boolean }) {
+export function SaveListButton({
+  itineraryId,
+  isDemo,
+  shareId,
+}: {
+  itineraryId: string;
+  isDemo: boolean;
+  shareId?: string;
+}) {
   const session = useSession();
   const demoMode = useDemoMode();
   const verified = isVerifiedAccount(session);
@@ -43,12 +54,13 @@ export function SaveListButton({ itineraryId, isDemo }: { itineraryId: string; i
   if (session.status === "loading") return null;
   if (session.status === "anonymous") {
     if (!session.enabled) return null;
+    const back = shareId ? sharePath(shareId) : `/places/${itineraryId}`;
     return (
       <p className="text-center text-sm text-violet-600">
-        <Link href={`/signin?next=${encodeURIComponent(`/places/${itineraryId}`)}`} className="underline">
+        <Link href={`/signin?next=${encodeURIComponent(back)}`} className="underline">
           Sign in
         </Link>{" "}
-        to keep this list across devices.
+        {shareId ? "to save this list to your account." : "to keep this list across devices."}
       </p>
     );
   }
@@ -59,14 +71,14 @@ export function SaveListButton({ itineraryId, isDemo }: { itineraryId: string; i
   async function save() {
     setState("saving");
     setError(null);
-    const r = await claimLists([itineraryId]);
+    const r = shareId ? await claimLists([], [shareId]) : await claimLists([itineraryId]);
     if (!r.ok) {
       if (r.unauthenticated) void refreshSession();
       setError(r.message);
       return setState("error");
     }
     if (r.result.saved.length || r.result.alreadySaved.length) {
-      trackEvent("list_saved", { source: "button" });
+      trackEvent(shareId ? "shared_list_saved" : "list_saved", { source: "button" });
       return setState("saved");
     }
     setState(r.result.rejectedFull.length ? "full" : "expired");
@@ -98,7 +110,9 @@ export function SaveListButton({ itineraryId, isDemo }: { itineraryId: string; i
       )}
       {state === "expired" && (
         <p className="text-sm text-amber-700" role="status">
-          This list has expired on our servers, so it can no longer be saved. Make a new one from the video link.
+          {shareId
+            ? "This list is no longer shared, so it can't be saved. Ask the person who shared it to share it again."
+            : "This list has expired on our servers, so it can no longer be saved. Make a new one from the video link."}
         </p>
       )}
       {state === "error" && (
