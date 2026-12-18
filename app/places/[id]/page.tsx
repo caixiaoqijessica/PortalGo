@@ -18,10 +18,12 @@ import {
 import { trackEvent } from "@/lib/analytics";
 import { EmailCaptureModal } from "@/components/EmailCaptureModal";
 import { EMAIL_STORAGE_KEY } from "@/components/EmailGateInput";
+import { SaveListButton } from "@/components/auth/SaveListButton";
 import { FeedbackBar } from "@/components/FeedbackBar";
 import { ReportPlaceModal } from "@/components/ReportPlaceModal";
 import { useDemoMode } from "@/hooks/useDemoMode";
 import { useEmailGateVariant } from "@/hooks/useEmailGateVariant";
+import { isVerifiedAccount, useSession } from "@/hooks/useSession";
 import { isValidEmail } from "@/lib/email-utils";
 import { sendFeedback } from "@/lib/feedback/client";
 import {
@@ -51,6 +53,8 @@ export default function PlacesPage() {
   );
   // Email-gate experiment: in the "treatment" arm the email is asked for here, at export.
   const { variant: gateVariant } = useEmailGateVariant();
+  // A signed-in person is already identified by their account, so the gate never applies to them.
+  const signedIn = isVerifiedAccount(useSession());
   const [emailGateOpen, setEmailGateOpen] = useState(false);
   const [reportName, setReportName] = useState<string | null>(null);
   // Research survey: offered once, right after a successful export (see ProductSurvey).
@@ -171,7 +175,7 @@ export default function PlacesPage() {
     } catch {
       // Storage blocked: treat as "no email yet".
     }
-    if (gateVariant === "treatment" && !isValidEmail(storedEmail)) {
+    if (gateVariant === "treatment" && !signedIn && !isValidEmail(storedEmail)) {
       trackEvent("email_gate_shown", { position: "at_export" });
       setEmailGateOpen(true);
       return;
@@ -280,6 +284,7 @@ export default function PlacesPage() {
               highlightedPlaceId={highlightedPlaceId}
               onPinClick={setHighlightedPlaceId}
             />
+              <SaveListButton itineraryId={loaded.id} isDemo={Boolean(loaded.isDemo)} />
               <Link
                 href="/"
                 onClick={() => trackEvent("start_over_clicked")}

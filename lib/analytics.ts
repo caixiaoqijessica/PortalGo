@@ -2,7 +2,7 @@
  * GA4 funnel events (client only).
  *
  * Rules: never put emails, video URLs or other personal data in params. Use coarse values
- * (platform, counts, error codes). Register `platform`, `error_code` and `method` as custom
+ * (platform, counts, error codes, sign-in `method`). Register `platform`, `error_code` and `method` as custom
  * dimensions in GA4 (Admin → Custom definitions) to break reports down by them.
  * Event dictionary: docs/observability.md.
  */
@@ -25,7 +25,15 @@ export type AnalyticsEvent =
   | "export_opened"
   | "export_completed"
   | "export_failed"
-  | "start_over_clicked";
+  | "start_over_clicked"
+  | "sign_in_started"
+  | "sign_in_succeeded"
+  | "sign_in_failed"
+  | "sign_out"
+  | "list_saved"
+  | "lists_claimed"
+  | "account_exported"
+  | "account_deleted";
 
 type Params = Record<string, string | number | boolean | null | undefined>;
 

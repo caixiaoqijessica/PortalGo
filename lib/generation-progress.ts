@@ -58,7 +58,15 @@ export type StreamLine =
    */
   | { type: "started"; ref: string }
   | { type: "progress"; event: GenerationProgressEvent }
-  | { type: "complete"; itinerary: Itinerary }
+  | {
+      type: "complete";
+      itinerary: Itinerary;
+      /**
+       * Only present for a signed-in person: whether a copy was saved to their account. False means
+       * the list is fine but the copy failed or the account is full, so the page can offer "Save".
+       */
+      savedToAccount?: boolean;
+    }
   | {
       type: "error";
       /** Safe to show to the user. */

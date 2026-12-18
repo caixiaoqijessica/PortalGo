@@ -6,7 +6,7 @@ change that.
 
 | # | Decision | Status |
 |---|----------|--------|
-| [0001](0001-user-accounts.md) | Build user accounts? | **Gated**: not built; build only if the evidence gate passes |
+| [0001](0001-user-accounts.md) | Build user accounts? | **Accepted**: built behind `NEXT_PUBLIC_ACCOUNTS_ENABLED` by owner override; the evidence gates stay as instruments |
 | [0002](0002-payments-and-pricing.md) | Build payments / a paid plan? | **Gated**: not built; build only if the evidence gate passes |
 
 Statuses: **Proposed** (under discussion) · **Accepted** (decided, being done) · **Gated** (decided

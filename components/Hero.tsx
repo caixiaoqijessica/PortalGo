@@ -19,6 +19,8 @@ type HeroProps = {
   showEmail?: boolean;
   /** True until the experiment arm is known: the field keeps its space but stays hidden. */
   emailPending?: boolean;
+  /** The signed-in person's email: shown instead of the email field. */
+  signedInAs?: string;
 };
 
 export function Hero({
@@ -33,6 +35,7 @@ export function Hero({
   isGenerating,
   showEmail = true,
   emailPending = false,
+  signedInAs,
 }: HeroProps) {
   const canGenerate =
     (!showEmail || email.trim().length > 0) && !isGenerating;
@@ -88,6 +91,11 @@ export function Hero({
               error={emailError}
             />
           </div>
+        )}
+        {signedInAs && (
+          <p className="text-sm text-violet-700" data-testid="signed-in-as">
+            Signed in as <strong>{signedInAs}</strong>. Your lists are saved to your account.
+          </p>
         )}
         <URLInput value={url} onChange={onUrlChange} error={urlError} />
         <div className="flex flex-col sm:flex-row gap-3 justify-center">

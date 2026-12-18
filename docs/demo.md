@@ -14,6 +14,11 @@ sign-in page lists the three demo accounts, so there is nothing to remember. `PO
 another port; `npm run demo -- --no-build` skips the build when nothing has changed. Stop with Ctrl+C.
 Everything resets when the server restarts.
 
+The demo also has a **Sign in → Continue as demo user** button, so the optional accounts (saved lists, My
+lists, download and delete) can be shown with no Firebase project. The demo user, its lists and its sign-in
+live in memory like everything else here; in demo mode the sample lists can be saved, which a real site never
+does. See [accounts.md](accounts.md).
+
 A purple banner on every page says **Demo mode: every number, user and video here is synthetic**. It is
 there on purpose, so no one watching a screen-share can mistake the demo for real traffic.
 

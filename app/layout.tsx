@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Outfit } from "next/font/google";
+import { AccountMenu } from "@/components/auth/AccountMenu";
 import { DemoBanner } from "@/components/DemoBanner";
 import { FloatingDecor } from "@/components/FloatingDecor";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
@@ -27,6 +28,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col portal-gradient">
         <GoogleAnalytics />
         <DemoBanner />
+        <AccountMenu />
         <FloatingDecor />
         {children}
       </body>

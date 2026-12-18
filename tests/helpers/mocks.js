@@ -6,6 +6,7 @@
  *   next/headers               -> { cookies, headers }      (`cookieStore`, and `requestHeaders`: a mutable Headers)
  *   next/navigation            -> { redirect }              (throws Redirect, like Next does)
  *   firebase-admin/*           -> the given FakeDb
+ *   firebase-admin/auth        -> the given FakeAuth (tests/helpers/fake-auth.js)
  *   @supabase/supabase-js      -> the given fake Supabase
  *   "@/..." path alias         -> the compiled code in .test-build/
  *
@@ -22,7 +23,7 @@ class Redirect extends Error {
   }
 }
 
-function installMocks({ db, supabase, afterTasks = [], cookieStore, requestHeaders = new Headers() } = {}) {
+function installMocks({ db, auth, supabase, afterTasks = [], cookieStore, requestHeaders = new Headers() } = {}) {
   const original = Module._load;
 
   Module._load = function load(request, parent, isMain) {
@@ -47,6 +48,9 @@ function installMocks({ db, supabase, afterTasks = [], cookieStore, requestHeade
     }
     if (db && request === "firebase-admin/firestore") {
       return { getFirestore: () => db, FieldValue: { increment: (n) => ({ __inc: n }) } };
+    }
+    if (auth && request === "firebase-admin/auth") {
+      return { getAuth: () => auth };
     }
     if (supabase && request === "@supabase/supabase-js") {
       return supabase.module;

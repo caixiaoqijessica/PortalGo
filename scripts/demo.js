@@ -31,6 +31,7 @@ const BLANKED = [
   "ZHIPU_API_KEY", "ZHIPU_MODEL", "ZHIPU_VISION_MODEL",
   "GOOGLE_PLACES_API_KEY", "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY",
   "NEXT_PUBLIC_GA_MEASUREMENT_ID",
+  "NEXT_PUBLIC_FIREBASE_API_KEY", "NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN", "NEXT_PUBLIC_FIREBASE_PROJECT_ID", "NEXT_PUBLIC_FIREBASE_APP_ID", "NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST",
   "ADMIN_TOKEN", "ADMIN_USERS", "CRON_SECRET", "ALERT_WEBHOOK_URL", "ALERT_CONSOLE_URL",
   "GENERATION_ENABLED", "EXPERIMENTS_DISABLED",
 ];
@@ -38,6 +39,8 @@ const env = { ...process.env };
 for (const key of BLANKED) env[key] = "";
 Object.assign(env, {
   DEMO_MODE: "true",
+  // Accounts on, using the in-memory sign-in ("Continue as demo user"); no Firebase project needed.
+  NEXT_PUBLIC_ACCOUNTS_ENABLED: "true",
   // The research survey and its price points, so those pages have something to show.
   SURVEY_ENABLED: "true",
   PRICE_TEST_POINTS_USD: "3,5,8",
@@ -57,7 +60,7 @@ if (!skipBuild) run(["build"], "Building the demo (about 30 seconds)");
 
 console.log(`
 =====================================================================
-  PortalGo DEMO MODE: synthetic data, no accounts, nothing leaves this computer.
+  PortalGo DEMO MODE: synthetic data, no sign-ups, nothing leaves this computer.
 
   App:     http://localhost:${port}
   Console: http://localhost:${port}/admin/runs

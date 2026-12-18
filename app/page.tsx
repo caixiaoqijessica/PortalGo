@@ -22,6 +22,7 @@ import { submitLead } from "@/lib/leads-client";
 import { getVisitorId } from "@/lib/visitor";
 import { recordListCompleted } from "@/lib/survey/client";
 import { useEmailGateVariant } from "@/hooks/useEmailGateVariant";
+import { isVerifiedAccount, useSession } from "@/hooks/useSession";
 import type { GenerationProgressEvent } from "@/lib/generation-progress";
 import type { CityKey } from "@/lib/types";
 
@@ -37,6 +38,10 @@ export default function HomePage() {
   // Email-gate experiment: control asks for the email first; treatment asks at export.
   const { variant: gateVariant, ready: gateReady } = useEmailGateVariant();
   const gateAfter = gateVariant === "treatment";
+  // A signed-in person with a verified email is identified by their account: no email field, no lead
+  // to submit, and the server takes the address from their session rather than from this page.
+  const session = useSession();
+  const signedIn = isVerifiedAccount(session);
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
   const [url, setUrl] = useState("");
@@ -78,8 +83,8 @@ export default function HomePage() {
 
       const result = await streamGenerate(
         pendingUrl!,
-        // Visitors in the email-after-result arm may not have given one yet.
-        isValidEmail(normalizedEmail) ? normalizedEmail : null,
+        // Visitors in the email-after-result arm may not have given one yet; signed-in people don't send one.
+        !signedIn && isValidEmail(normalizedEmail) ? normalizedEmail : null,
         (event) => {
           if (!cancelled) setProgress(event);
         },
@@ -112,6 +117,7 @@ export default function HomePage() {
         duration_ms: durationMs,
       });
       recordListCompleted();
+      if (result.savedToAccount) trackEvent("list_saved", { source: "auto" });
       await saveItinerary(result.itinerary);
       setLoading(false);
       setPendingUrl(null);
@@ -124,7 +130,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [loading, pendingUrl, email, router]);
+  }, [loading, pendingUrl, email, signedIn, router]);
 
   const validateAndPrepare = async (videoUrl: string): Promise<boolean> => {
     setUrlError(null);
@@ -133,7 +139,7 @@ export default function HomePage() {
     const normalizedEmail = normalizeEmail(email);
     const haveEmail = isValidEmail(normalizedEmail);
     // In the email-after-result arm nobody is asked for an email here; it is asked at export.
-    if (!haveEmail && !gateAfter) {
+    if (!signedIn && !haveEmail && !gateAfter) {
       setEmailError(INVALID_EMAIL_MESSAGE);
       return false;
     }
@@ -149,7 +155,7 @@ export default function HomePage() {
       is_demo: Object.values(DEMO_VIDEO_URLS).includes(normalizedUrl),
     });
 
-    if (haveEmail) {
+    if (haveEmail && !signedIn) {
       const leadResult = await submitLead(
         normalizedEmail,
         gateAfter ? "gate_after" : "gate_before"
@@ -201,8 +207,9 @@ export default function HomePage() {
         onGenerate={handleGenerate}
         onTryDemo={handleTryDemo}
         isGenerating={loading}
-        showEmail={!gateAfter}
-        emailPending={!gateReady}
+        showEmail={!gateAfter && !signedIn}
+        emailPending={!gateReady || session.status === "loading"}
+        signedInAs={signedIn ? session.user.email : undefined}
       />
 
       <HowItWorks />

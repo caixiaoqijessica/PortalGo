@@ -2,7 +2,7 @@ import type { GenerationProgressEvent, StreamLine } from "./generation-progress"
 import type { Itinerary } from "./types";
 
 export type StreamGenerateResult =
-  | { ok: true; itinerary: Itinerary }
+  | { ok: true; itinerary: Itinerary; savedToAccount?: boolean }
   | {
       ok: false;
       message: string;
@@ -73,6 +73,7 @@ export async function streamGenerate(
   const decoder = new TextDecoder();
   let buffer = "";
   let itinerary: Itinerary | null = null;
+  let savedToAccount: boolean | undefined;
   // Sent first by the server, so it survives a dropped connection.
   let startedRef: string | undefined;
   let streamError: {
@@ -106,6 +107,7 @@ export async function streamGenerate(
           onProgress(parsed.event);
         } else if (parsed.type === "complete") {
           itinerary = parsed.itinerary;
+          savedToAccount = parsed.savedToAccount;
         } else if (parsed.type === "error") {
           streamError = {
             message: parsed.message,
@@ -144,5 +146,5 @@ export async function streamGenerate(
     };
   }
 
-  return { ok: true, itinerary };
+  return { ok: true, itinerary, ...(savedToAccount !== undefined ? { savedToAccount } : {}) };
 }

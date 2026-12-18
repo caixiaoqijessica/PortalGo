@@ -193,6 +193,7 @@ only recorded.
 | `RATE_LIMITED` | reject | One IP hit its hourly limit |
 | `DEADLINE_EXCEEDED` | degrading | Run hit its soft deadline; check slow stages in `stage_ms` |
 | `LEAD_STORE_FAILED` | degrading | Usage counter on `leads` couldn't be updated |
+| `LIST_SAVE_FAILED` | degrading | A signed-in person's finished list couldn't be saved to their account (the list was still delivered; the page offers Save). A full account (100 lists) is not recorded as a fault |
 | `PLATFORM_BLOCKED` | degrading | TikTok returned 401/403/429 to our server |
 | `PLATFORM_PARSE_FAILED` | degrading | TikTok markup changed (or a challenge page): **highest-risk scraper failure** |
 | `VIDEO_PAGE_UNREACHABLE` | degrading | Network, or no metadata from any oEmbed provider |
@@ -326,6 +327,11 @@ ever included.**
 | `list_opened` | A saved list was opened | `source` (`session` / `local` = this browser; `server` / `supabase` = **not** in this browser), `is_demo` |
 | `survey_shown` / `survey_answered` | The research survey appeared / one of its questions was answered | `survey` (`pmf` / `price`), `answer`, `price_usd` |
 | `waitlist_joined` | An email was left for a possible paid plan | `price_usd` |
+| `sign_in_started` / `sign_in_succeeded` / `sign_in_failed` | Account sign-in (only when accounts are on) | `method` (`google` / `apple` / `email_link` / `password` / `demo`), `error_code` on failure (the provider's `auth/...` code, never an email) |
+| `sign_out` | Signed out | `everywhere` (true for "all devices") |
+| `list_saved` | A list was saved to the account | `source` (`auto` after generating / `button` on the list page) |
+| `lists_claimed` | Lists from this browser were added to the account | `count`, `expired_count` |
+| `account_exported` / `account_deleted` | Data download / account deletion | — |
 
 `email_submitted` also carries `position` (`before_result` | `at_export`). While the email-gate
 experiment is running, every event additionally carries `exp_email_gate` = `control` | `treatment`.

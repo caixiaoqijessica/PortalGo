@@ -1,0 +1,149 @@
+# User accounts
+
+Optional sign-in for PortalGo. Anonymous use and the email gate keep working exactly as before; an
+account adds lists that follow a person across devices, a history page, a data download and
+account deletion. Design record: [decision 0001](decisions/0001-user-accounts.md).
+
+**It ships switched off.** Nothing about accounts is reachable until `NEXT_PUBLIC_ACCOUNTS_ENABLED=true`
+*and* the Firebase credentials exist. Turning the flag off again hides every account route (they answer
+404) and ignores any session cookie that is still out there.
+
+## What people can do
+
+| | |
+|---|---|
+| **Sign in with** | Google · Apple · an emailed link (no password) · email and password (with email verification and password reset) |
+| **Saved lists** | A list made while signed in is saved automatically. Lists already in the browser can be added after signing in ("Add to my account?" on `/account`) |
+| **My lists** (`/account`) | Open or remove a list; download all data as JSON; sign out of all devices; delete the account |
+| **Quota** | A verified account uses the same per-email daily counter as a typed email, so signing in does not double anyone's allowance. The IP limit and the global budget still apply |
+| **Email gate** | Signed-in people (verified email) skip it, and are in neither arm of the email-gate experiment |
+
+Passkeys and multi-factor sign-in are not part of v1.
+
+## How it works
+
+1. The browser signs in with the Firebase web SDK (loaded only when someone opens `/signin`; **in-memory
+   persistence**, so no long-lived provider token sits in the browser).
+2. It sends the fresh ID token to `POST /api/auth/session`. The server verifies it, requires that the person
+   *actually signed in within the last 5 minutes* (a stolen token must not buy a 7-day session), and sets a
+   Firebase **session cookie**: `pg_session`, httpOnly, `Secure` in production, `SameSite=Lax`, 7 days
+   (`AUTH_SESSION_DAYS`, max 14). `Lax`, not `Strict`: `Strict` would drop the cookie on the first click from an
+   emailed or shared link and show the person as signed out.
+3. `pg_signed_in=1` is a plain companion cookie with no secret in it. It only lets the page skip the
+   `/api/auth/me` call when nobody is signed in, so the landing page stays statically rendered.
+4. Server code learns who is asking only through `getSession()` (`lib/auth/session.ts`). Routes that reveal or
+   change account data go through `guardAccount()` (`lib/auth/guard.ts`), which verifies the session **against
+   the provider** (so "sign out of all devices" and a deleted account take effect on the next request), requires a
+   same-origin request for anything that changes state, and requires a verified email for anything that stores or
+   reveals personal data.
+
+The provider sits behind one interface, `lib/auth/server.ts`. Demo mode and the tests use an in-memory twin
+(`lib/auth/memory-auth.ts`), the same pattern as Firestore.
+
+### Data
+
+Firestore, server access only:
+
+| Document | Holds |
+|---|---|
+| `users/{uid}` | verified email, sign-in methods, created / last sign-in, and an index of saved lists (title, destination, count, date; max 100) |
+| `saved_lists/{uid}_{listId}` | a private **copy** of one saved list. `extractionDebug` (raw caption text) is not kept |
+
+A copy, not a pointer to the public share document: the share copy expires after 30 days and is visible to
+anyone with the link, so deleting an account must never touch it, and holding someone's link must give no way to
+take their list. Every lookup is keyed by the uid in the verified session, never by anything the browser sends.
+
+A verified account also writes a `leads` document (`source: "account"`), so lead counts and generation counts stay
+consistent with email sign-ups. Account creation is counted in `metric_counters` (`account_created`,
+`lists_claimed`, `account_deleted`); those carry no identity. The run log still holds only a one-way email hash.
+
+### Privacy rules the code enforces
+
+- Account data exists only for a **verified** email. An unverified password sign-up gets a session but no stored
+  record, no lead, and cannot save lists. Deleting such an account never touches the email lead, which belongs to
+  whoever really owns that address.
+- Every wrong-credentials failure shows the same sentence, and "email already in use" does not confirm that an
+  account exists.
+- **Delete my account** removes, in this order: saved lists, the account record, the email lead, then the sign-in
+  identity (which ends every session on every device). If the last step fails the person is still signed in and
+  simply retries. Usage counters are keyed by a one-way hash and expire after 48 hours, so deleting a lead does not
+  reset anyone's daily quota.
+- Plain sign-out only clears *this browser's* cookies. **Sign out of all devices** (and account deletion) cancels
+  every session.
+
+## Setup (once, by the project owner)
+
+These are in the Firebase and Apple consoles, so they cannot be done from the code.
+
+1. **Firebase project.** Reuse the one that already holds Firestore. Add a **Web app** (Project settings → Your
+   apps) and copy `apiKey`, `authDomain`, `projectId`, `appId` into `NEXT_PUBLIC_FIREBASE_*`. Set
+   `NEXT_PUBLIC_ACCOUNTS_ENABLED=true`.
+2. **Authentication → Sign-in method:** enable *Email/Password* (and its *Email link* option), *Google*, *Apple*.
+3. **Apple** needs an Apple Developer Program membership (paid), a Services ID, a key, and the return URL
+   Firebase shows you. Skip Apple, and remove the button, if you don't want that cost yet.
+4. **Authentication → Settings:**
+   - *Authorized domains*: your production domain (and a stable staging domain). **Wildcards are not allowed**,
+     so Google and Apple sign-in will not work on per-pull-request Vercel preview URLs. Email methods do.
+   - *User account linking*: keep **one account per email address** (the default), so Google and password sign-in
+     with the same verified email become one account.
+   - *Email enumeration protection*: **on**.
+   - *Password policy*: set a minimum; the app asks for at least 8 characters. Some policy options may need the
+     Identity Platform upgrade.
+5. **Email templates** (Authentication → Templates): set the sender name and wording for verification, password
+   reset and sign-in link emails.
+6. **Deploy the rules** that close Firestore to browsers: `firebase deploy --only firestore:rules` (file:
+   `firestore.rules`). The web config is public, so this is what makes client-side access impossible.
+7. **Node 22** on the machines that build and test (see `.nvmrc`).
+
+### Safari and Firefox
+
+These browsers block the third-party storage Firebase's helper pages use when they live on
+`<project>.firebaseapp.com`. Firebase's documented fix is to serve `/__/auth/*` from your own domain:
+
+1. Set `FIREBASE_AUTH_PROXY=true` at **build time** (this adds the rewrites in `next.config.ts`).
+2. Set `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` to your own domain (for example `portal.example.com`).
+3. Add `https://<your-domain>/__/auth/handler` as an authorized redirect URI in the Google and Apple consoles.
+
+The rewrite is **opt-in and was not exercised against a real Firebase project** in development. Test sign-in
+in Safari before relying on it.
+
+### If you add security headers later
+
+- `Cross-Origin-Opener-Policy: same-origin-allow-popups`, or popup sign-in breaks.
+- Allow the Google, Apple and Firebase auth hosts in the Content-Security-Policy.
+
+## Local development and testing
+
+- **No Firebase needed:** `npm run demo` turns accounts on with "Continue as demo user" (in-memory sign-in, in-memory
+  data, everything labelled as sample data). It also works for showing the feature.
+- **Firebase Auth Emulator:** `firebase emulators:start --only auth` (config in `firebase.json`), then set
+  `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` and run `npm run dev`. Ignored by production builds. The
+  server side still needs real Firestore credentials or demo mode.
+- **Automated tests** run against in-memory fakes of Firebase Auth and Firestore (`tests/helpers/fake-auth.js`) and
+  cover the session exchange, revocation, the origin check, per-user data isolation, saved lists, the generate
+  route with accounts, and deletion. The browser-side Firebase calls (Google, Apple, email link, password) are the
+  one part with no automated test: try each once on staging.
+
+## Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_ACCOUNTS_ENABLED` | `true` switches accounts on (default off) |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `_AUTH_DOMAIN`, `_PROJECT_ID`, `_APP_ID` | The Firebase web app config. Public by design |
+| `AUTH_SESSION_DAYS` | Sign-in lifetime, 1–14 (default 7) |
+| `AUTH_EXCHANGES_PER_IP_HOUR` | Sign-in attempts per network per UTC hour (default 30; failed attempts count) |
+| `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Local testing only; ignored in production builds |
+| `FIREBASE_AUTH_PROXY` | Build-time, optional; see above |
+
+## Operating it
+
+- **Is it healthy?** `account_created`, `lists_claimed` and `account_deleted` are daily counters in
+  `metric_counters`. A save that fails after generation is the degrading code `LIST_SAVE_FAILED` in the run log
+  (the list is still delivered); a full account is *not* counted as a fault.
+- **Sign-in endpoint rate limit:** the counters fail **open** (a Firestore outage must not lock everyone out; every
+  token is still fully verified).
+- **Turning it off in an incident:** set `NEXT_PUBLIC_ACCOUNTS_ENABLED=false` and redeploy. Anonymous use is
+  unaffected. People's data stays in place.
+- **A person asks for their data or deletion:** they can do both themselves from `/account`. If they cannot sign in,
+  delete the Firebase user in the console, the `users/{uid}` document, its `saved_lists/{uid}_*` documents, and the
+  matching `leads` document.

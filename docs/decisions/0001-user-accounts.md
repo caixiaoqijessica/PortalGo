@@ -1,6 +1,31 @@
 # 0001 — Build user accounts?
 
-**Status:** Gated (not built) · **Owner:** _you_ · **Reviewed:** monthly · **Live gate:** `/admin/decisions`
+**Status:** Accepted (built behind a flag; owner override of the gate) · **Owner:** _you_ · **Reviewed:** monthly · **Live gate:** `/admin/decisions`
+
+## Update: decided to build (owner override)
+
+The gate below was written to avoid building accounts before there was evidence that people need them. The
+owner has decided to build them anyway, to learn from real use, and chose the design in the table. This
+record keeps the original reasoning because the reasoning still applies: accounts are optional, ship behind
+`NEXT_PUBLIC_ACCOUNTS_ENABLED` (off by default), and **the gates stay as instruments**. `/admin/decisions` keeps
+measuring repeat use, remote opens and stated demand, and now answers "did building this pay off?" instead of
+"should we build it?". If repeat use stays low after launch, this is the record to reopen.
+
+| Question | Chosen |
+|---|---|
+| Provider | Firebase Authentication (already in the stack for Firestore; no second vendor, no second user table) |
+| Sign-in methods | Email + password, emailed sign-in link, Google, Apple. Passkeys and multi-factor: not in v1 |
+| Required? | **No.** Anonymous use and the email gate are unchanged |
+| What an account owns | Saved lists, a history page, data download, account deletion |
+| Quota | A verified account uses the same per-email counter as a typed email; the IP limit and global budget stay |
+
+How it works, setup and the privacy rules the code enforces: [`docs/accounts.md`](../accounts.md).
+
+What this changes in the table below: option **D (username + password) is no longer rejected**: it is included
+because "basic email login" was requested, with email verification, password reset and identical wrong-credentials
+messages. The risks it carries (account recovery, credential stuffing) are handed to Firebase's sign-in service
+rather than stored by us, which was the main objection. Option **C (social login)** is included for the same
+reason. Option **B (emailed link)** is included and is the default tab.
 
 ## Context
 
@@ -31,7 +56,7 @@ whether anyone is asking for this. Those are the three things the gate measures.
 | D. Username + password | Classic accounts | Rejected: highest risk and support cost for the least gain |
 | E. Longer-lived links only | Raise the list retention from 30 days | Cheap stopgap if portability complaints appear before the gate passes |
 
-## Decision
+## Original decision (superseded by the update above)
 
 **Do not build accounts yet.** Revisit when **all three** gates are met. Each measures a different
 thing, so one noisy signal can't trigger a build.
@@ -82,3 +107,4 @@ before committing):
 | Date | Numbers (repeat use · remote opens · accounts feedback) | Decision | Next step |
 |------|---------------------------------------------------------|----------|-----------|
 | _initial_ | Not measured yet: instruments added in Phase 4 | Stay gated | Collect data; first review one month after launch |
+| 2026-12-18 | Not measured: owner decision, not evidence | **Build, behind a flag** | Launch to a small group; keep measuring the three gates; review one month after the flag goes on |

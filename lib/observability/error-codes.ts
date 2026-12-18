@@ -113,6 +113,11 @@ export const ERROR_CODES = {
     retryable: true,
     userMessage: "The usage counter for this email could not be updated.",
   },
+  LIST_SAVE_FAILED: {
+    severity: "degrading",
+    retryable: true,
+    userMessage: "We couldn't save this list to your account. You can save it from the list page.",
+  },
   DEADLINE_EXCEEDED: {
     severity: "degrading",
     retryable: true,

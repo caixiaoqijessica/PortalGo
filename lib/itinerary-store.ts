@@ -56,8 +56,31 @@ export async function saveItinerary(itinerary: Itinerary): Promise<void> {
   }
 }
 
-/** Where a list was found. `server`/`supabase` mean it was NOT in this browser's own storage. */
-export type ItinerarySource = "session" | "local" | "server" | "supabase";
+/**
+ * Ids of the lists this browser has saved itself (the ones a person may want to add to an account).
+ * Reads only the keys, not the lists.
+ */
+export function listLocalItineraryIds(): string[] {
+  if (typeof window === "undefined") return [];
+  const ids: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(STORAGE_PREFIX)) ids.push(key.slice(STORAGE_PREFIX.length));
+    }
+  } catch {
+    // Storage blocked: nothing to offer.
+  }
+  return ids;
+}
+
+/** Where a list was found. `server`/`supabase` mean it was NOT in this browser's own storage; `account` means the signed-in person's own copy. */
+export type ItinerarySource = "session" | "local" | "server" | "supabase" | "account";
+
+/** The cookie the server sets while a session exists: cheap to check before asking the account route. */
+function maybeSignedIn(): boolean {
+  return typeof document !== "undefined" && document.cookie.split("; ").includes("pg_signed_in=1");
+}
 
 export async function getItinerary(id: string): Promise<Itinerary | null> {
   return (await getItineraryWithSource(id))?.itinerary ?? null;
@@ -89,6 +112,25 @@ export async function getItineraryWithSource(
     }
   } catch {
     // Offline or temporarily unavailable: fall through to the optional Supabase copy.
+  }
+
+  // A signed-in person's own saved copy: lets a list made on another device open here, and outlives
+  // the 30-day share link. Only asked when there is a session, so anonymous visitors cost nothing.
+  if (maybeSignedIn()) {
+    try {
+      const response = await fetchWithTimeout(
+        `/api/account/lists/${encodeURIComponent(id)}`,
+        undefined,
+        { timeoutMs: 8_000 }
+      );
+      if (response.ok) {
+        const fromAccount = (await response.json()) as Itinerary;
+        saveItineraryEverywhere(fromAccount);
+        return { itinerary: fromAccount, source: "account" };
+      }
+    } catch {
+      // Fall through to the optional Supabase copy.
+    }
   }
 
   try {

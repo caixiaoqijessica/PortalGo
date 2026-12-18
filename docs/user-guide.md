@@ -32,6 +32,20 @@ On the result page you can:
   (*My Maps → Create new map → Import*). It appears in Google Maps under *Saved → Maps*.
 - **Copy Share Link**, so someone else, or you on another device, can open the same list.
 
+## An account (optional)
+
+You never need an account. If you create one (**Sign in** at the top right), your lists are saved to it
+automatically and follow you to your other devices, and you can use PortalGo without typing your email each
+time.
+
+- **Sign in with** Google, Apple, a link we email you (no password), or an email and password. A new password
+  account must verify its email address first: open the link we send, then sign in again.
+- **My lists** (from the account menu) shows your saved lists. Lists made in this browser before you signed in
+  can be added with one click. A list only joins your account if it is still available on our servers; shared
+  lists expire after 30 days, so add them soon.
+- An account holds up to **100** lists. Remove some to make room.
+- **Sign out** signs you out on this browser. **Sign out of all devices** signs you out everywhere.
+
 ## If something is wrong
 
 Every result has three ways to tell us, and we read all of them:
@@ -68,6 +82,13 @@ still on the list.
 
 - **Email:** stored in our database. It is used to apply the daily limit and to count how many people use
   PortalGo.
+- **Account:** if you sign in, we keep your verified email, how you sign in (Google, Apple, link or password;
+  we never see a Google or Apple password, and a password for email sign-in is held by our sign-in provider,
+  Firebase Authentication, not by us), and a private copy of each list you save. From **My lists** you can
+  **download all of it** as one file and **delete your account**, which removes your saved lists, your account
+  record and your email address, and signs you out everywhere. Usage counters use a one-way hash of your email and
+  expire after 48 hours, so deleting your account does not reset a daily limit. A link you already shared keeps
+  working until it expires.
 - **Videos:** we keep the link you submitted and what we found in it, to fix problems and to make the same
   video faster next time. Don't submit links you'd want to keep private.
 - **Usage:** we count visits and key steps (for example "list created") with Google Analytics. No emails or

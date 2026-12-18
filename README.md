@@ -74,6 +74,12 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `FIREBASE_PROJECT_ID` | **Required for generation** — Firebase project ID |
 | `FIREBASE_CLIENT_EMAIL` | **Required for generation** — service account email |
 | `FIREBASE_PRIVATE_KEY` | **Required for generation** — service account private key |
+| `NEXT_PUBLIC_ACCOUNTS_ENABLED` | Optional: `true` turns on optional user accounts (sign-in, saved lists). Off by default; needs the Firebase credentials above (see `docs/accounts.md`) |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` / `_AUTH_DOMAIN` / `_PROJECT_ID` / `_APP_ID` | Accounts only: the Firebase **web app** config (public by design). Without them only the demo sign-in is offered |
+| `AUTH_SESSION_DAYS` | Accounts only: how long a sign-in lasts, 1–14 days (default 7) |
+| `AUTH_EXCHANGES_PER_IP_HOUR` | Accounts only: sign-in attempts one network may make per UTC hour (default 30) |
+| `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Accounts, local testing only: `host:port` of the Firebase Auth Emulator; ignored in production builds |
+| `FIREBASE_AUTH_PROXY` | Accounts, build-time, optional: `true` serves Firebase's sign-in helper pages from your own domain (see `docs/accounts.md`) |
 | `ZHIPU_API_KEY` | **Required for real extraction** — GLM parses caption + on-screen text |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Google Maps tiles + geocoding for extracted places |
 | `GOOGLE_PLACES_API_KEY` | Server-side Places API (New) for photos, hours, ratings — falls back to public key |

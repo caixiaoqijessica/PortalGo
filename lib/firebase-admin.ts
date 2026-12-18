@@ -23,7 +23,8 @@ export function isFirebaseConfigured(): boolean {
   );
 }
 
-function getFirebaseApp(): App {
+/** The shared Firebase Admin app (also used by Firebase Authentication, see lib/auth/server.ts). */
+export function getFirebaseApp(): App {
   if (app) return app;
 
   const existing = getApps()[0];
@@ -108,6 +109,19 @@ export async function saveLeadEmail(
     source: options?.source ?? "unknown",
     ...(options?.waitlist ? { proWaitlist: true, proWaitlistAt: now } : {}),
   });
+}
+
+/** The stored lead record for an email (what the account export hands back), or null. */
+export async function getLeadByEmail(
+  email: string
+): Promise<Record<string, unknown> | null> {
+  const snap = await getFirestoreDb().collection("leads").doc(emailDocId(email)).get();
+  return snap.exists ? (snap.data() ?? null) : null;
+}
+
+/** Remove the lead record for an email (part of deleting an account). Missing is not an error. */
+export async function deleteLeadByEmail(email: string): Promise<void> {
+  await getFirestoreDb().collection("leads").doc(emailDocId(email)).delete();
 }
 
 /** How many people joined the paid-plan waitlist (a stronger signal than a survey answer). */

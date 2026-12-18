@@ -2,7 +2,10 @@ import { after } from "next/server";
 import { generateFromVideo } from "@/lib/generate-itinerary";
 import type { StreamLine } from "@/lib/generation-progress";
 import { isValidEmail, normalizeEmail } from "@/lib/email-utils";
+import { saveListsForUser } from "@/lib/accounts/store";
+import { getSession, type Session } from "@/lib/auth/session";
 import { isFirebaseConfigured, saveLeadEmail } from "@/lib/firebase-admin";
+import { isDemoMode } from "@/lib/demo/mode";
 import { isDemoVideoUrl } from "@/lib/mock-data";
 import { safeVideoUrl } from "@/lib/url-utils";
 import { detectPlatform } from "@/lib/video-context";
@@ -79,6 +82,34 @@ async function countGeneration(tracker: RunTracker, email: string | null) {
   }
 }
 
+/**
+ * Keep a copy of a finished list in the signed-in person's account. Best effort: a failed or refused
+ * save must never turn a finished list into an error, so it is recorded as a degrading issue and the
+ * answer is simply "not saved" (the list page then offers a Save button).
+ */
+async function saveToAccount(
+  tracker: RunTracker,
+  account: Session | null,
+  itinerary: Itinerary
+): Promise<boolean | undefined> {
+  if (!account) return undefined; // anonymous: the field is left out entirely
+  // Sample data is not the person's, except in demo mode where everything is sample data in memory.
+  if (itinerary.isDemo && !isDemoMode()) return false;
+  try {
+    const result = await saveListsForUser(account, [itinerary]);
+    // A full account is the person's situation, not a fault: no issue is recorded (it would count
+    // against the run's health), the page just offers to make room.
+    return result.rejectedFull.length === 0;
+  } catch (err) {
+    tracker.addIssue({
+      stage: "finalize",
+      code: "LIST_SAVE_FAILED",
+      message: err instanceof Error ? err.message : String(err),
+    });
+    return false;
+  }
+}
+
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const videoUrl = body?.videoUrl as string | undefined;
@@ -100,10 +131,20 @@ export async function POST(request: Request) {
     );
   }
 
+  // A signed-in person with a verified email is identified by their ACCOUNT, never by what the page
+  // sends: the session's address replaces any typed one, so nobody can spend someone else's quota by
+  // naming them. Unverified password accounts don't count: they use the typed-email path below.
+  // The session is checked against the provider so a cancelled session stops working at once.
+  const sessionIdentity = await getSession({ checkRevoked: true });
+  const account =
+    sessionIdentity && sessionIdentity.emailVerified && sessionIdentity.email ? sessionIdentity : null;
+
   // An email, when given, must be valid. Whether it may be OMITTED is decided below.
   const hasEmail = typeof rawEmail === "string" && rawEmail.trim() !== "";
   let email: string | null = null;
-  if (hasEmail) {
+  if (account) {
+    email = account.email;
+  } else if (hasEmail) {
     email = normalizeEmail(rawEmail as string);
     if (!isValidEmail(email)) {
       return jsonError("Please enter a valid email address", 400);
@@ -126,7 +167,8 @@ export async function POST(request: Request) {
 
   // The email-gate arm belongs to the visitor (browser), so it is available even when an email
   // is also given.
-  const gateAssignment = visitorId
+  // Signed-in people are in neither arm: the gate does not apply to them, so they must not dilute it.
+  const gateAssignment = visitorId && !account
     ? assignAll(experimentConfig, hashVisitor(visitorId), {
         only: ["email_gate"],
         disabled: experimentsOff,
@@ -218,6 +260,7 @@ export async function POST(request: Request) {
 
   if (cached) {
     const hit = cached;
+    const savedToAccount = await saveToAccount(tracker, account, hit);
     tracker.setAttributes({
       cache_hit: true,
       itinerary_id: hit.id,
@@ -237,7 +280,11 @@ export async function POST(request: Request) {
           progress: 100,
         },
       },
-      { type: "complete", itinerary: hit },
+      {
+        type: "complete",
+        itinerary: hit,
+        ...(savedToAccount !== undefined ? { savedToAccount } : {}),
+      },
     ];
     return new Response(
       new ReadableStream({
@@ -328,12 +375,17 @@ export async function POST(request: Request) {
           }
 
           await countGeneration(tracker, email);
+          const savedToAccount = await saveToAccount(tracker, account, itinerary);
 
           send({
             type: "progress",
             event: { step: "finalize", message: "Done!", progress: 100 },
           });
-          send({ type: "complete", itinerary });
+          send({
+            type: "complete",
+            itinerary,
+            ...(savedToAccount !== undefined ? { savedToAccount } : {}),
+          });
         } catch (err) {
           const failure = tracker.fail(err);
           send({

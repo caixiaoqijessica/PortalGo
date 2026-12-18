@@ -6,6 +6,31 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Optional user accounts** (off by default: `NEXT_PUBLIC_ACCOUNTS_ENABLED`). Sign in with Google, Apple, an
+  emailed link or email and password (verification and password reset included), through Firebase Authentication.
+  The browser signs in with the Firebase SDK (loaded only on `/signin`, in-memory persistence) and trades a
+  fresh token for an httpOnly session cookie; the server requires a sign-in from the last 5 minutes, checks the
+  session against the provider on every account route, and requires a same-origin request for anything that
+  changes state. Anonymous use and the email gate are unchanged.
+  - **Saved lists:** a list made while signed in is saved to the account automatically (a private copy, raw caption
+    text stripped, up to 100). Lists already in the browser can be added after signing in. `/account` shows,
+    opens and removes lists.
+  - **Quota and the gate:** a verified account uses the same per-email daily counter as a typed email and skips the
+    email gate, and is in neither arm of the email-gate experiment. The server ignores any email the page sends
+    for a signed-in person.
+  - **Data duties:** download everything as JSON, sign out of all devices, and delete the account (lists, record,
+    email lead, then the sign-in identity; safe to retry). An unverified address can never delete someone else's lead.
+  - **Demo:** `npm run demo` has "Continue as demo user" on an in-memory sign-in, so the feature can be shown with
+    no Firebase project.
+  - New: `firestore.rules` (browsers get no direct Firestore access; **deploy it**), `firebase.json` (rules and the
+    Auth Emulator), an opt-in `/__/auth/*` rewrite for Safari/Firefox (`FIREBASE_AUTH_PROXY`, not exercised against a
+    real project), the `LIST_SAVE_FAILED` degrading code, and GA4 events `sign_in_started|succeeded|failed`, `sign_out`,
+    `list_saved`, `lists_claimed`, `account_exported`, `account_deleted` (no emails or ids). Setup, the privacy rules
+    and the Firebase/Apple console steps are in `docs/accounts.md`; decision 0001 now records the owner override.
+  - Tests: the account helpers, the session exchange, `/me`, sign-out and revocation, the guard, the account
+    routes (including that one person can never read or delete another's list), the generate route with signed-in
+    people, the demo sign-in, and the browser-side helpers, all against in-memory fakes. The real Google / Apple /
+    email-link / password calls in the browser were **not** exercised against a Firebase project here.
 - **Demo mode: run everything with no accounts.** `npm run demo` starts the real app and the admin console on
   in-memory stores seeded with about two weeks of synthetic history (healthy product, two running experiments,
   partly triaged feedback, a survey, decision gates that say "not yet"). The console has a button to replay a
