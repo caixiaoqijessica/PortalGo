@@ -3,6 +3,7 @@ import { join } from "path";
 import youtubedl from "youtube-dl-exec";
 import ffmpegPath from "@ffmpeg-installer/ffmpeg";
 import { recordIssue } from "./observability/record";
+import { safeVideoUrl } from "./url-utils";
 
 /** Kill yt-dlp if it hangs; short videos normally download in a few seconds. */
 const DOWNLOAD_TIMEOUT_MS = 90_000;
@@ -11,11 +12,24 @@ export async function downloadVideoMp4(
   videoUrl: string,
   workDir: string
 ): Promise<string | null> {
+  // yt-dlp will fetch whatever it is given, from any of hundreds of sites. This is the last stop
+  // before it runs, so check here as well as upstream, and hand it the normalised URL (which
+  // always starts with "http", so it can never be read as a command-line option).
+  const safeUrl = safeVideoUrl(videoUrl);
+  if (!safeUrl) {
+    recordIssue(
+      "vision",
+      "VIDEO_DOWNLOAD_FAILED",
+      "refused to download: not a supported video site"
+    );
+    return null;
+  }
+
   const outputTemplate = join(workDir, "video.%(ext)s");
 
   try {
     await youtubedl(
-      videoUrl,
+      safeUrl,
       {
         format: "mp4/best[ext=mp4]/best",
         output: outputTemplate,

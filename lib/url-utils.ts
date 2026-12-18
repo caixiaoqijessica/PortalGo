@@ -1,49 +1,101 @@
 import type { CityKey, Place } from "./types";
 
-const VIDEO_HOSTS = [
-  "tiktok.com",
-  "instagram.com",
-  "youtube.com",
-  "youtu.be",
-  "www.tiktok.com",
-  "www.instagram.com",
-  "www.youtube.com",
-];
+/**
+ * The only sites PortalGo reads videos from. A link is accepted when its host is one of these or a
+ * subdomain of one (www.tiktok.com, vm.tiktok.com, m.youtube.com, ...).
+ *
+ * This list is a security boundary, not just a product rule: the server fetches these links and
+ * hands them to yt-dlp, so anything not on it must never reach either.
+ */
+const VIDEO_DOMAINS = ["tiktok.com", "instagram.com", "youtube.com", "youtu.be"] as const;
+
+/** Longest link we accept. Real share links are far shorter. */
+const MAX_VIDEO_URL_LENGTH = 2048;
 
 const CITY_KEYWORDS: CityKey[] = ["tokyo", "kyoto", "paris", "bali"];
 
-export function isValidVideoUrl(input: string): boolean {
-  const trimmed = input.trim();
-  if (!trimmed) return false;
+const HAS_HTTP_SCHEME = /^https?:\/\//i;
 
-  try {
-    const url = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`);
-    if (!["http:", "https:"].includes(url.protocol)) return false;
-    const host = url.hostname.replace(/^www\./, "");
-    return VIDEO_HOSTS.some(
-      (allowed) => host === allowed.replace(/^www\./, "") || host.endsWith(`.${allowed.replace(/^www\./, "")}`)
-    );
-  } catch {
-    return false;
-  }
+/** Is `hostname` the domain itself or one of its subdomains? Exact label match, never a substring. */
+function isHostOrSubdomain(hostname: string, domain: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === domain || host.endsWith(`.${domain}`);
 }
 
+/** Is this host one of the supported video sites (or a subdomain of one)? */
+export function isAllowedVideoHost(hostname: string): boolean {
+  return VIDEO_DOMAINS.some((domain) => isHostOrSubdomain(hostname, domain));
+}
+
+/**
+ * Turn a pasted link into a URL we are willing to fetch, or null. Client-safe.
+ *
+ * Accepts only http(s) links whose host is on the allow-list, with no embedded credentials and no
+ * explicit port. It also refuses characters the WHATWG URL parser forgives but other parsers read
+ * differently (backslashes, whitespace, control characters): yt-dlp is Python, and for something
+ * like `https://www.tiktok.com\@evil.example/` the two disagree about which host is meant. Callers
+ * should use the returned URL's `href` from here on, never the raw string.
+ */
+export function parseVideoUrl(input: string): URL | null {
+  const trimmed = input.trim();
+  if (!trimmed || trimmed.length > MAX_VIDEO_URL_LENGTH) return null;
+  // Control characters, spaces and backslashes: exactly what the parsers disagree about.
+  if (/[\u0000- \u007f\\]/.test(trimmed)) return null;
+
+  let url: URL;
+  try {
+    url = new URL(HAS_HTTP_SCHEME.test(trimmed) ? trimmed : `https://${trimmed}`);
+  } catch {
+    return null;
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username || url.password) return null;
+  // `url.port` is empty for the scheme's default port, so this only refuses unusual ones.
+  if (url.port) return null;
+  if (!isAllowedVideoHost(url.hostname)) return null;
+  return url;
+}
+
+/** The normalised, fetch-safe form of a pasted link (`URL.href`), or null if it is not allowed. */
+export function safeVideoUrl(input: string): string | null {
+  return parseVideoUrl(input)?.href ?? null;
+}
+
+export function isValidVideoUrl(input: string): boolean {
+  return parseVideoUrl(input) !== null;
+}
+
+/**
+ * Add a missing scheme. This only tidies what the user typed; it says nothing about whether the
+ * link is allowed. Use `safeVideoUrl` before fetching anything.
+ */
 export function normalizeVideoUrl(input: string): string {
   const trimmed = input.trim();
-  if (trimmed.startsWith("http")) return trimmed;
+  if (HAS_HTTP_SCHEME.test(trimmed)) return trimmed;
   return `https://${trimmed}`;
 }
 
 export type VideoPlatformId = "youtube" | "tiktok" | "instagram" | "unknown";
 
-/** Coarse platform label for analytics and the run log. Client-safe; returns no part of the URL. */
+/**
+ * Coarse platform label for analytics, the run log and choosing a caption reader. Decided from
+ * the link's host, never from a substring of the whole string, so `https://evil.example/?tiktok.com`
+ * is "unknown". Client-safe; returns no part of the URL.
+ */
 export function detectVideoPlatform(url: string): VideoPlatformId {
-  const lower = url.toLowerCase();
-  if (lower.includes("youtube.com") || lower.includes("youtu.be")) {
+  let host: string;
+  try {
+    const trimmed = url.trim();
+    host = new URL(HAS_HTTP_SCHEME.test(trimmed) ? trimmed : `https://${trimmed}`).hostname;
+  } catch {
+    return "unknown";
+  }
+  if (isHostOrSubdomain(host, "youtube.com") || isHostOrSubdomain(host, "youtu.be")) {
     return "youtube";
   }
-  if (lower.includes("tiktok.com")) return "tiktok";
-  if (lower.includes("instagram.com")) return "instagram";
+  if (isHostOrSubdomain(host, "tiktok.com")) return "tiktok";
+  if (isHostOrSubdomain(host, "instagram.com")) return "instagram";
   return "unknown";
 }
 

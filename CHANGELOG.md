@@ -52,6 +52,18 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
   (`docs/design/admin-console.md`).
 
 ### Fixed
+- **The server accepted any video link, not just TikTok, Instagram and YouTube.** The allow-list only ran in
+  the browser, so a direct call to `/api/generate` could make the server fetch an arbitrary URL (and start
+  yt-dlp on it), and "is this TikTok?" was a substring test, so `http://127.0.0.1/?tiktok.com` counted.
+  Now: `/api/generate` and `/api/debug/extract` answer 400 to anything off the list before any work or quota;
+  platform detection reads the host, not the whole string; links with credentials, explicit ports,
+  backslashes or whitespace are refused (parsers disagree about their host); the normalised URL, not the raw
+  string, is what is fetched; TikTok short links are followed one hop at a time and a redirect off the list is
+  refused before it is requested (`lib/video-fetch.ts`); and the yt-dlp wrapper re-checks as a last guard.
+  `normalizeVideoUrl` also no longer mistakes `httpfoo.com` for a URL that already has a scheme.
+  21 more tests (488 in total), each shown to fail when its protection is removed. **Note:** a TikTok
+  redirect to a host outside `tiktok.com`/`instagram.com`/`youtube.com`/`youtu.be` now degrades the run
+  (`VIDEO_PAGE_UNREACHABLE`) instead of being followed; watch for it in `/admin/runs` after deploying.
 - **Hallucination filter let places through when the model gave no evidence.** A place with an empty
   `evidence` field skipped the check entirely, so an invented place could be returned. It now has to appear in
   the source text like any other.

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { hasAdminBearer } from "@/lib/admin-auth";
 import { fetchVideoContext, toExtractionDebug } from "@/lib/video-context";
 import { isZhipuConfigured } from "@/lib/zhipu";
-import { normalizeVideoUrl } from "@/lib/url-utils";
+import { safeVideoUrl } from "@/lib/url-utils";
 
 export const maxDuration = 300;
 
@@ -29,7 +29,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const normalizedUrl = normalizeVideoUrl(videoUrl);
+    // Same rule as /api/generate: this runs yt-dlp and fetches the link, so only supported video
+    // sites are allowed even here (local development included).
+    const normalizedUrl = safeVideoUrl(videoUrl);
+    if (!normalizedUrl) {
+      return NextResponse.json(
+        { error: "videoUrl must be a TikTok, Instagram or YouTube link" },
+        { status: 400 }
+      );
+    }
     const logs: string[] = [];
 
     const onProgress = (event: {

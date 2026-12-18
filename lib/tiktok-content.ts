@@ -2,6 +2,8 @@ import type { ProgressReporter } from "./generation-progress";
 import { needsVisionFallback } from "./vision-fallback";
 import { recordIssue } from "./observability/record";
 import { fetchWithTimeout } from "./http";
+import { detectVideoPlatform } from "./url-utils";
+import { fetchVideoPage } from "./video-fetch";
 
 /** Hard cap per TikTok request so a stalled page can't eat the run's time budget. */
 const TIKTOK_TIMEOUT_MS = 12_000;
@@ -170,10 +172,11 @@ async function fetchOembedTitle(videoUrl: string): Promise<string | undefined> {
 
 async function resolveTikTokUrl(videoUrl: string): Promise<string> {
   try {
-    const response = await fetchWithTimeout(
+    // Follows short links (vm.tiktok.com/...) to the canonical page, but only through hosts on
+    // the video-site allow-list: a redirect anywhere else is refused before it is requested.
+    const { response, finalUrl } = await fetchVideoPage(
       videoUrl,
       {
-        redirect: "follow",
         headers: {
           "User-Agent": BROWSER_UA,
           Accept: "text/html,application/xhtml+xml",
@@ -183,7 +186,9 @@ async function resolveTikTokUrl(videoUrl: string): Promise<string> {
       },
       { timeoutMs: TIKTOK_TIMEOUT_MS }
     );
-    return response.url || videoUrl;
+    // Only the final URL matters here; free the connection instead of reading the page twice.
+    await response.body?.cancel().catch(() => undefined);
+    return finalUrl;
   } catch (err) {
     // Fall back to the original URL; the page fetch below reports its own failure.
     recordIssue("caption", "VIDEO_PAGE_UNREACHABLE", err);
@@ -195,7 +200,8 @@ export async function fetchTikTokContent(
   videoUrl: string,
   onProgress?: ProgressReporter
 ): Promise<TikTokContent | null> {
-  if (!videoUrl.toLowerCase().includes("tiktok.com")) {
+  // Decided from the host, not a substring: `https://evil.example/?tiktok.com` is not TikTok.
+  if (detectVideoPlatform(videoUrl) !== "tiktok") {
     return null;
   }
 
@@ -213,7 +219,7 @@ export async function fetchTikTokContent(
 
   let html = "";
   try {
-    const response = await fetchWithTimeout(
+    const { response } = await fetchVideoPage(
       resolvedUrl,
       {
         headers: {

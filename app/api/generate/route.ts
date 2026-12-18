@@ -4,7 +4,7 @@ import type { StreamLine } from "@/lib/generation-progress";
 import { isValidEmail, normalizeEmail } from "@/lib/email-utils";
 import { isFirebaseConfigured, saveLeadEmail } from "@/lib/firebase-admin";
 import { isDemoVideoUrl } from "@/lib/mock-data";
-import { normalizeVideoUrl } from "@/lib/url-utils";
+import { safeVideoUrl } from "@/lib/url-utils";
 import { detectPlatform } from "@/lib/video-context";
 import type { Itinerary } from "@/lib/types";
 import {
@@ -89,6 +89,17 @@ export async function POST(request: Request) {
     return jsonError("videoUrl is required", 400);
   }
 
+  // The browser checks this too, but the browser can be bypassed. The server fetches this link and
+  // hands it to yt-dlp, so only supported video sites get through, and from here on we use the
+  // normalised form rather than the raw string.
+  const normalizedUrl = safeVideoUrl(videoUrl);
+  if (!normalizedUrl) {
+    return jsonError(
+      "That doesn't look like a video link — try a TikTok, Instagram Reel, or YouTube Shorts URL.",
+      400
+    );
+  }
+
   // An email, when given, must be valid. Whether it may be OMITTED is decided below.
   const hasEmail = typeof rawEmail === "string" && rawEmail.trim() !== "";
   let email: string | null = null;
@@ -132,7 +143,6 @@ export async function POST(request: Request) {
     ? { hash: hashEmail(email), kind: "email" as const }
     : { hash: hashVisitor(visitorId as string), kind: "visitor" as const };
 
-  const normalizedUrl = normalizeVideoUrl(videoUrl);
   const ip = clientIpFromHeaders(request.headers);
 
   // One tracker per run: timings, API call counts, issues and the final outcome.

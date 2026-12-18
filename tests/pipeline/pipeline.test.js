@@ -3,13 +3,28 @@
  * network, and checks what ends up in the run record: status, error code, issues, timings and
  * counted API calls. No external service is contacted.
  *
- * The one process-level dependency is yt-dlp. Scenario 2 points it at a closed local port, so the
- * download fails fast whether or not the yt-dlp binary is installed.
+ * The one process-level dependency is yt-dlp. It is replaced here by a stub that records what it
+ * was asked to download and fails on demand, so the tests need no yt-dlp binary and can assert that
+ * it is never pointed at a link that is not on a supported video site.
  */
 const assert = require("node:assert/strict");
+const Module = require("node:module");
 const path = require("node:path");
 const { test, before, after } = require("node:test");
 const { OUT } = require("../helpers/paths");
+
+// A stand-in for the `youtube-dl-exec` package. Installed before any module under test loads.
+const ytdlp = { calls: [] };
+const originalLoad = Module._load;
+Module._load = function load(request, parent, isMain) {
+  if (request === "youtube-dl-exec") {
+    return async (url) => {
+      ytdlp.calls.push(String(url));
+      throw new Error("yt-dlp stub: download failed");
+    };
+  }
+  return originalLoad.call(this, request, parent, isMain);
+};
 
 const { RunTracker, runWithTracker } = require(path.join(OUT, "lib/observability/run-tracker.js"));
 const { generateFromVideo } = require(path.join(OUT, "lib/generate-itinerary.js"));
@@ -22,6 +37,7 @@ before(() => {
   for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
 });
 after(() => {
+  Module._load = originalLoad;
   global.fetch = realFetch;
   for (const k of ENV_KEYS) {
     if (savedEnv[k] === undefined) delete process.env[k];
@@ -90,9 +106,10 @@ test("weak Instagram caption: the vision fallback runs, its download failure is 
   process.env.ZHIPU_API_KEY = "test-key";
   stubFetch(() => new Response("nope", { status: 404 }));
 
-  // The URL contains "instagram.com" so the platform is detected, but it points at a closed
-  // local port: yt-dlp cannot reach any real service.
-  const { record } = await run("http://127.0.0.1:9/instagram.com/reel/abc123");
+  ytdlp.calls = [];
+
+  // A real Instagram link (the yt-dlp stub fails the download, so no real service is contacted).
+  const { record } = await run("https://www.instagram.com/reel/abc123/", "instagram");
 
   assert.equal(record.used_vision, true);
   assert.ok("vision" in record.stage_ms, "vision stage timed");
@@ -100,7 +117,32 @@ test("weak Instagram caption: the vision fallback runs, its download failure is 
     record.issues.some((i) => i.code === "VIDEO_DOWNLOAD_FAILED" && i.stage === "vision"),
     "download failure recorded"
   );
+  assert.deepEqual(ytdlp.calls, ["https://www.instagram.com/reel/abc123/"]);
   assert.equal(record.status, "failed");
+});
+
+test("a link that only MENTIONS a supported site is not treated as that site: no download, no request to its host", async () => {
+  process.env.ZHIPU_API_KEY = "test-key";
+  stubFetch(() => new Response("nope", { status: 404 }));
+  ytdlp.calls = [];
+
+  // This exact shape used to be detected as Instagram (substring match) and handed to yt-dlp,
+  // pointing the server at a loopback address. It must now reach neither yt-dlp nor the network.
+  for (const url of [
+    "http://127.0.0.1:9/instagram.com/reel/abc123",
+    "https://169.254.169.254/latest/meta-data/?tiktok.com",
+    "https://evil.example/watch?v=1#youtube.com",
+  ]) {
+    ytdlp.calls = [];
+    const { record } = await run(url, "unknown");
+
+    assert.deepEqual(ytdlp.calls, [], `yt-dlp must not be called for ${url}`);
+    assert.equal(record.used_vision ?? false, false, `no vision fallback for ${url}`);
+    assert.ok(
+      hosts.every((h) => !h.startsWith("127.0.0.1") && !h.startsWith("169.254") && h !== "evil.example"),
+      `no request may go to the pasted host (${url}); saw ${hosts.join(", ")}`
+    );
+  }
 });
 
 test("works but Google geocoding and Places are denied: degraded, one denied call each, counters correct", async () => {
