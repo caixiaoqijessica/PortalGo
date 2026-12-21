@@ -2,14 +2,15 @@
   "compilerOptions": {
     "target": "ES2022",
     "module": "commonjs",
-    "moduleResolution": "node",
+    // No "moduleResolution": TypeScript picks the default for commonjs (node10 on TS 5, bundler on
+    // TS 6+), and TS 7 removed node10, so naming either would break one of the two.
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "rootDir": ".",
     "outDir": ".test-build",
-    "baseUrl": ".",
+    // No "baseUrl" (removed in TS 7): paths starting with "./" are relative to this file.
     "paths": { "@/*": ["./*"] },
     "types": ["node"]
   },
