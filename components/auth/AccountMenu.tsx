@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, User } from "lucide-react";
+import { List, LogOut, UserRound } from "lucide-react";
 import { markSignedOut, useSession } from "@/hooks/useSession";
 import { useDemoMode } from "@/hooks/useDemoMode";
 import { signOutOnServer } from "@/lib/auth/session-client";
@@ -104,7 +104,15 @@ export function AccountMenu() {
             onClick={() => setOpen(false)}
             className="flex items-center gap-2 rounded-xl px-3 py-2 hover:bg-violet-50"
           >
-            <User className="h-4 w-4" aria-hidden /> My lists
+            <List className="h-4 w-4" aria-hidden /> My lists
+          </Link>
+          <Link
+            href="/account/profile"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 rounded-xl px-3 py-2 hover:bg-violet-50"
+          >
+            <UserRound className="h-4 w-4" aria-hidden /> Profile
           </Link>
           <button
             type="button"

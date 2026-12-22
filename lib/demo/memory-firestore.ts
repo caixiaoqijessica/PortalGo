@@ -7,8 +7,8 @@
  *
  * Supports: collection().doc().get/set/update/delete, set with {merge} and {mergeFields},
  * FieldValue.increment (as the `{ __inc: n }` marker, see lib/firestore-fields.ts), batch(),
- * getAll(), runTransaction() (serialised, so concurrent transactions are isolated like the real
- * thing), where().count(), orderBy().limit(), limit().
+ * getAll(), runTransaction() with getAll/set/delete (serialised, so concurrent transactions are
+ * isolated like the real thing), where().count(), orderBy().limit(), limit().
  *
  * The `fail*` switches simulate outages. Tests use them; nothing in the app sets them.
  */
@@ -105,19 +105,27 @@ export class MemoryFirestore {
     fn: (tx: {
       getAll: (...refs: DocRef[]) => Promise<DocSnapshot[]>;
       set: (ref: DocRef, data: Doc, opts?: WriteOptions) => void;
+      delete: (ref: DocRef) => void;
     }) => Promise<T>
   ): Promise<T> {
     const run = async (): Promise<T> => {
       if (this.failTransactions) throw new Error("firestore unavailable");
-      const writes: Array<[string, Doc, WriteOptions | undefined]> = [];
+      // null data marks a delete. Writes apply in order, only once the function has returned.
+      const writes: Array<[string, Doc | null, WriteOptions | undefined]> = [];
       const tx = {
         getAll: async (...refs: DocRef[]) => refs.map((r) => this._snap(r.path)),
         set: (ref: DocRef, data: Doc, opts?: WriteOptions) => {
           writes.push([ref.path, data, opts]);
         },
+        delete: (ref: DocRef) => {
+          writes.push([ref.path, null, undefined]);
+        },
       };
       const result = await fn(tx);
-      for (const [p, d, o] of writes) this._write(p, d, o);
+      for (const [p, d, o] of writes) {
+        if (d === null) this.docs.delete(p);
+        else this._write(p, d, o);
+      }
       return result;
     };
     // Serialise transactions: this is what makes "check all limits, then increment all" atomic.

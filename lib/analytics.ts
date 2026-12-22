@@ -39,7 +39,11 @@ export type AnalyticsEvent =
   | "share_link_copied"
   | "share_name_toggled"
   | "share_stopped"
-  | "shared_list_saved";
+  | "shared_list_saved"
+  | "profile_viewed"
+  | "profile_saved"
+  | "profile_list_toggled"
+  | "profile_link_copied";
 
 type Params = Record<string, string | number | boolean | null | undefined>;
 

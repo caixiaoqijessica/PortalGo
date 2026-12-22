@@ -38,8 +38,8 @@ On the result page you can:
 - **Without an account**, the link works for 30 days after the list was made. The Share window shows the date.
 - **With an account**, **Share → Create link** makes a link that keeps working until you stop it. You can also share
   from **My lists**.
-  - **Show my name** puts "Shared by …" on the list, using the name you set on My lists. It's off unless you turn
-    it on, and you can turn it off at any time.
+  - **Show my name** puts "Shared by …" on the list, using the name you set on your Profile page. It's off unless
+    you turn it on, and you can turn it off at any time.
   - **Stop sharing** turns the link off at once. If you share again later, you get a new link; the old one stays
     off. Removing the list or deleting your account also turns its link off.
   - People who already saved your list keep their own copy.
@@ -49,6 +49,20 @@ On the result page you can:
 Open the link. The list stays in this browser. To keep it on all your devices, **sign in** and press **Save to my
 account**; it appears on My lists as "Shared with you". If you sign in later, PortalGo offers to add the lists in
 this browser, including shared ones, for as long as they are still shared.
+
+### Your profile
+
+With an account you can have a public profile: one link, `/u/your-handle`, that shows your name, a one-line bio
+and the lists you pick. Open **Profile** from the account menu.
+
+- It's **off** until you turn it on. First choose a **handle** (your profile's address: 3 to 30 lowercase letters,
+  numbers and hyphens) and press **Save**, then switch **Public** on.
+- Under **Lists on your profile**, tick the lists to show. Ticking a list you haven't shared yet shares it by link.
+  Unticking it takes it off your profile but keeps its link working; to end the link, stop sharing it.
+- People who open a list from your profile can save it, like any shared list.
+- Turning the profile off makes its link say "This profile isn't available" at once. Your handle stays yours, so
+  turning it back on brings back the same link.
+- Changing your handle breaks links to the old one, and someone else could then take it.
 
 ## An account (optional)
 
@@ -62,8 +76,9 @@ time.
   can be added with one click. A list only joins your account if it is still available on our servers: a list's
   own link expires 30 days after it was made, so add those soon; a list someone shared with you can be added for as
   long as they keep sharing it.
-- **Share** a list from its page or from My lists (see [Sharing a list](#sharing-a-list)), and set the optional
-  name shown on lists you share.
+- **Share** a list from its page or from My lists (see [Sharing a list](#sharing-a-list)).
+- **Profile** (from the account menu) holds your optional name, and your public profile if you want one (see
+  [Your profile](#your-profile)).
 - An account holds up to **100** lists. Remove some to make room.
 - **Sign out** signs you out on this browser. **Sign out of all devices** signs you out everywhere.
 
@@ -106,14 +121,18 @@ still on the list.
 - **Account:** if you sign in, we keep your verified email, how you sign in (Google, Apple, link or password;
   we never see a Google or Apple password, and a password for email sign-in is held by our sign-in provider,
   Firebase Authentication, not by us), and a private copy of each list you save. From **My lists** you can
-  **download all of it** as one file and **delete your account**, which removes your saved lists, your account
-  record and your email address, and signs you out everywhere. Usage counters use a one-way hash of your email and
+  **download all of it** as one file and **delete your account**, which removes your saved lists, your profile,
+  your account record and your email address, and signs you out everywhere. Usage counters use a one-way hash of your email and
   expire after 48 hours, so deleting your account does not reset a daily limit.
 - **Sharing:** if you set a name for shared lists, we keep it with your account. **Anyone with a link where you
   turned "Show my name" on sees that name**, and nothing else about you (not your email). Your share links stop
   working when you stop sharing, remove the list or delete your account; copies other people already saved stay
   with them. A list's own 30-day link (`/places/…`) keeps working until it expires. The download from My lists
   includes your name and your share links.
+- **Profile:** if you turn your profile on, **anyone with its link sees your name, your handle, your bio, the month
+  you joined and the lists you picked**, and nothing else about you (not your email). Search engines are asked not
+  to list it. Turning it off, or deleting your account, takes it down at once. The download includes your profile
+  settings.
 - **Videos:** we keep the link you submitted and what we found in it, to fix problems and to make the same
   video faster next time. Don't submit links you'd want to keep private.
 - **Usage:** we count visits and key steps (for example "list created") with Google Analytics. No emails or

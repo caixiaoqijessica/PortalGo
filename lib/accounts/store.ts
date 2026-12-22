@@ -17,6 +17,8 @@
  * Saved lists never contain `extractionDebug` (raw caption text we don't need to keep).
  *
  * Share links (`shares/{shareId}`) live in ./shares.ts; removing a list or the account ends its link.
+ * Public profiles (`users/{uid}.profile`, `handles/{handle}`) live in ./profiles.ts; deleting the
+ * account releases the handle.
  */
 import { deleteLeadByEmail, getFirestoreDb, getLeadByEmail } from "../firebase-admin";
 import { getItineraryById, isItineraryId } from "../cache/result-store";
@@ -26,7 +28,8 @@ import type { AuthIdentity } from "../auth/server";
 import { MAX_CLAIM_IDS, MAX_SAVED_LISTS, isShareId } from "./limits";
 import { listRef, listsOf, shareRef, userRef, type ShareDoc, type UserDoc } from "./refs";
 import { deleteShareRecord, getSharedList } from "./shares";
-import type { ClaimResult, ListMeta, SaveResult } from "./types";
+import { getProfileSettings, releaseHandle } from "./profiles";
+import type { ClaimResult, ListMeta, ProfileSettings, SaveResult } from "./types";
 
 export { MAX_CLAIM_IDS, MAX_SAVED_LISTS };
 export type { ClaimResult, ListMeta, SaveResult };
@@ -231,8 +234,10 @@ export type AccountExport = {
     displayName: string | null;
   };
   lists: Itinerary[];
-  /** The lists this person shares by link, and whether each link shows their name. */
-  shares: Array<{ shareId: string; listId: string; showName: boolean; createdAt: string | null }>;
+  /** The public profile's settings. */
+  profile: ProfileSettings;
+  /** The lists this person shares by link, whether each link shows their name, and whether it is on their profile. */
+  shares: Array<{ shareId: string; listId: string; showName: boolean; onProfile: boolean; createdAt: string | null }>;
   /** The email-lead record kept for this address (source, counts), if any. */
   lead: Record<string, unknown> | null;
 };
@@ -258,10 +263,12 @@ export async function exportAccountData(
           shareId: m.shareId,
           listId: m.id,
           showName: share?.showName === true,
+          onProfile: m.onProfile === true,
           createdAt: typeof share?.createdAt === "string" ? share.createdAt : null,
         };
       })
   );
+  const profile = await getProfileSettings(identity.uid);
   return {
     exportedAt: now.toISOString(),
     account: {
@@ -272,14 +279,16 @@ export async function exportAccountData(
       displayName: typeof doc.displayName === "string" && doc.displayName ? doc.displayName : null,
     },
     lists,
+    profile,
     shares,
     lead: identity.email ? await getLeadByEmail(identity.email) : null,
   };
 }
 
 /**
- * Delete everything we store for the account: every share link, every saved list, the account record
- * (with its display name) and the email lead. Links go first, so none outlives a failed attempt.
+ * Delete everything we store for the account: the profile handle, every share link, every saved list,
+ * the account record (with its display name and profile) and the email lead. What others can open
+ * goes first (profile, then links), so none of it outlives a failed attempt.
  * Idempotent, so a failed attempt can simply be repeated. The caller deletes the sign-in
  * identity AFTER this succeeds: the other order could leave data behind with no way left to ask for
  * its deletion.
@@ -290,6 +299,7 @@ export async function exportAccountData(
 export async function deleteAccountData(
   identity: Pick<AuthIdentity, "uid" | "email">
 ): Promise<void> {
+  await releaseHandle(identity.uid);
   const ref = userRef(identity.uid);
   const snap = await ref.get();
   const lists = listsOf(snap.data());

@@ -4,8 +4,9 @@
  *   users/{uid}                  who they are, their display name, and a short index of their lists
  *   saved_lists/{uid}_{listId}   one private COPY of each saved list
  *   shares/{shareId}             a link to one of those copies, owned by one account
+ *   handles/{handle}             which account a public profile handle belongs to
  *
- * Shared by the list store and the share store so both build paths the same (checked) way.
+ * Shared by the list, share and profile stores so all build paths the same (checked) way.
  */
 import { getFirestoreDb } from "../firebase-admin";
 import { isShareId } from "./limits";
@@ -14,6 +15,7 @@ import type { ListMeta } from "./types";
 const USERS = "users";
 const LISTS = "saved_lists";
 const SHARES = "shares";
+const HANDLES = "handles";
 
 const UID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
@@ -23,9 +25,17 @@ export type UserDoc = {
   createdAt: string;
   lastLoginAt: string;
   lists: ListMeta[];
-  /** Optional name the person chose. Shown only on share links where they turned it on. */
+  /** Optional name the person chose. Shown on share links where they turned it on, and on their public profile. */
   displayName?: string | null;
+  /** Public profile settings. Absent until the person sets one up. */
+  profile?: { handle?: string | null; bio?: string | null; public?: boolean };
 };
+
+/**
+ * A claimed handle. Binding only while the account's own `profile.handle` still names it, so a
+ * leftover record (a rename whose clean-up failed) never blocks anyone and never opens a profile.
+ */
+export type HandleDoc = { uid: string; createdAt: string };
 
 /** A share link. It holds no content: it points at the owner's saved copy, so there is one copy to delete. */
 export type ShareDoc = {
@@ -56,6 +66,15 @@ export function listRef(uid: string, listId: string) {
 export function shareRef(shareId: string) {
   if (!isShareId(shareId)) throw new Error("invalid share id");
   return getFirestoreDb().collection(SHARES).doc(shareId);
+}
+
+// Path safety only. Which handles may be claimed is `isHandle`'s job; this stays looser so a handle
+// claimed under older rules can still be found and deleted.
+const HANDLE_PATH_RE = /^[a-z0-9-]{1,64}$/;
+
+export function handleRef(handle: string) {
+  if (!HANDLE_PATH_RE.test(handle)) throw new Error("invalid handle");
+  return getFirestoreDb().collection(HANDLES).doc(handle);
 }
 
 /** The account's list index, or an empty one. */

@@ -4,7 +4,7 @@
  * the session is gone (expired, cancelled on another device) so it can sign the person out of the UI.
  */
 import { MAX_CLAIM_IDS } from "./limits";
-import type { ClaimResult, ListMeta, ShareState } from "./types";
+import type { ClaimResult, ListMeta, ProfileSettings, ShareState } from "./types";
 
 export type Failure = { ok: false; status: number; message: string; unauthenticated: boolean };
 export type Result<T> = ({ ok: true } & T) | Failure;
@@ -101,6 +101,8 @@ export type AccountSummary = {
   provider: string;
   listCount: number | null;
   displayName: string | null;
+  /** null when it couldn't be read right now. */
+  profile: ProfileSettings | null;
 };
 
 export async function fetchAccount(): Promise<Result<{ account: AccountSummary }>> {
@@ -112,6 +114,40 @@ export async function fetchAccount(): Promise<Result<{ account: AccountSummary }
 export async function saveDisplayName(displayName: string | null): Promise<Result<{ displayName: string | null }>> {
   const r = await request<{ displayName: string | null }>("/api/account", { ...json({ displayName }), method: "PATCH" });
   return r.ok ? { ok: true, displayName: r.data.displayName } : r;
+}
+
+export type ProfileChange = Partial<{ displayName: string | null; handle: string | null; bio: string | null; public: boolean }>;
+export type SavedProfile = ProfileSettings & { displayName: string | null; path: string | null };
+
+/** Change any profile fields in one step. A failure's `code` says which field was refused. */
+export async function saveProfile(change: ProfileChange): Promise<Result<{ profile: SavedProfile }> & { code?: string }> {
+  let response: Response;
+  try {
+    response = await fetch("/api/account/profile", { cache: "no-store", ...json(change), method: "PATCH" });
+  } catch {
+    return { ok: false, status: 0, message: NETWORK_MESSAGE, unauthenticated: false };
+  }
+  const data = (await response.json().catch(() => null)) as (SavedProfile & { error?: string; code?: string }) | null;
+  if (response.ok && data) return { ok: true, profile: data };
+  return {
+    ok: false,
+    status: response.status,
+    message: data?.error ?? "Something went wrong. Please try again.",
+    unauthenticated: response.status === 401,
+    code: data?.code,
+  };
+}
+
+/** Show a list on the public profile (sharing it by link if it isn't yet), or take it off. */
+export async function setListOnProfile(
+  listId: string,
+  onProfile: boolean
+): Promise<Result<{ onProfile: boolean; shareId: string | null }>> {
+  const r = await request<{ onProfile: boolean; shareId: string | null }>(
+    `/api/account/lists/${encodeURIComponent(listId)}/profile`,
+    { ...json({ onProfile }), method: "PUT" }
+  );
+  return r.ok ? { ok: true, onProfile: r.data.onProfile, shareId: r.data.shareId } : r;
 }
 
 export async function deleteAccount(confirm: string): Promise<Result<object>> {

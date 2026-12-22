@@ -446,7 +446,7 @@ function NameControl({
           {saving ? "Saving…" : "Save"}
         </button>
       </div>
-      <p className="text-xs text-violet-600">Shown only on links where you turn it on. You can change it on My lists.</p>
+      <p className="text-xs text-violet-600">Shown only on links where you turn it on, and on your profile if you have one. You can change it on your Profile page.</p>
       {error && (
         <p className="text-sm text-rose-600" role="alert">
           {error}

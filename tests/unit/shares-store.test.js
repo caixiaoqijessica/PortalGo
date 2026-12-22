@@ -389,7 +389,7 @@ test("export lists the person's links and name", async () => {
   await shares.setDisplayName("alice", "Alice");
   const data = await store.exportAccountData({ uid: "alice", email: "alice@example.com" }, now);
   assert.equal(data.account.displayName, "Alice");
-  assert.deepEqual(data.shares, [{ shareId, listId: it.id, showName: true, createdAt: now.toISOString() }]);
+  assert.deepEqual(data.shares, [{ shareId, listId: it.id, showName: true, onProfile: false, createdAt: now.toISOString() }]);
 });
 
 // ---------------------------------------------------------------- link previews

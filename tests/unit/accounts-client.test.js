@@ -72,3 +72,34 @@ test("removeList and deleteAccount use DELETE with the right target and body", a
   assert.deepEqual(calls[0].slice(0, 2), ["/api/account/lists/a%2Fb%20c", "DELETE"], "the id is encoded, so it cannot change the path");
   assert.deepEqual(calls[1], ["/api/account", "DELETE", JSON.stringify({ confirm: "DELETE" })]);
 });
+
+test("saveProfile sends a PATCH and returns the field's code on a refusal", async () => {
+  const sent = [];
+  global.fetch = async (url, init) => {
+    sent.push([url, init.method, JSON.parse(init.body)]);
+    return json({ handle: "sam", bio: null, public: true, displayName: "Sam", path: "/u/sam" });
+  };
+  const ok = await client.saveProfile({ handle: "sam", public: true });
+  assert.deepEqual(sent, [["/api/account/profile", "PATCH", { handle: "sam", public: true }]]);
+  assert.deepEqual(ok, { ok: true, profile: { handle: "sam", bio: null, public: true, displayName: "Sam", path: "/u/sam" } });
+
+  global.fetch = async () => json({ error: "That handle is taken.", code: "HANDLE_TAKEN" }, 409);
+  assert.deepEqual(await client.saveProfile({ handle: "sam" }), {
+    ok: false, status: 409, message: "That handle is taken.", unauthenticated: false, code: "HANDLE_TAKEN",
+  });
+  global.fetch = async () => { throw new TypeError("offline"); };
+  const offline = await client.saveProfile({ bio: null });
+  assert.equal(offline.ok, false);
+  assert.equal(offline.status, 0);
+});
+
+test("setListOnProfile sends a PUT to the list's profile route", async () => {
+  let seen;
+  global.fetch = async (url, init) => {
+    seen = [url, init.method, JSON.parse(init.body)];
+    return json({ onProfile: true, shareId: "s".repeat(22), path: `/s/${"s".repeat(22)}` });
+  };
+  const r = await client.setListOnProfile("a b", true);
+  assert.deepEqual(seen, ["/api/account/lists/a%20b/profile", "PUT", { onProfile: true }]);
+  assert.deepEqual(r, { ok: true, onProfile: true, shareId: "s".repeat(22) });
+});

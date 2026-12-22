@@ -13,6 +13,29 @@ export type ListMeta = {
   showName?: boolean;
   /** "shared": a copy saved from someone else's link. */
   from?: "shared";
+  /** Listed on the owner's public profile. Only counts while the list is shared (`shareId`). */
+  onProfile?: boolean;
+};
+
+/** The owner's own view of their public profile settings. */
+export type ProfileSettings = {
+  handle: string | null;
+  bio: string | null;
+  /** Whether `/u/{handle}` opens for anyone. Off until the person turns it on. */
+  public: boolean;
+};
+
+/** One list on a public profile: its share link, and what the owner's list index says about it. */
+export type ProfileList = { shareId: string; title: string; destination: string; placeCount: number };
+
+/** What anyone with a profile link gets. Never the owner's uid or email. */
+export type PublicProfile = {
+  handle: string;
+  name: string | null;
+  bio: string | null;
+  /** The month the account was made, "YYYY-MM", or null. */
+  since: string | null;
+  lists: ProfileList[];
 };
 
 /** A share link's state, as the owner sees it. */

@@ -104,7 +104,8 @@ export async function deleteShareRecord(uid: string, shareId: string | undefined
 
 /**
  * Stop sharing a list. The link record goes first, so the link is dead even if clearing the index then
- * fails (the page shows it as shared, and stopping again finishes the job).
+ * fails (the page shows it as shared, and stopping again finishes the job). The list also leaves the
+ * owner's public profile: a profile entry without a working link is never shown either way.
  */
 export async function stopSharing(uid: string, listId: string): Promise<"stopped" | "not_shared" | "not_found"> {
   if (!isItineraryId(listId)) return "not_found";
@@ -123,6 +124,8 @@ export async function stopSharing(uid: string, listId: string): Promise<"stopped
       const rest = { ...l };
       delete rest.shareId;
       delete rest.showName;
+      // A profile only points at share links, so the list leaves the profile with its link.
+      delete rest.onProfile;
       return rest;
     });
     tx.set(owner, { lists }, { merge: true });

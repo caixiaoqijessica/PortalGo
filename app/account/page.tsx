@@ -4,14 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence } from "framer-motion";
-import { Download, Link2, Loader2, MapPin, Share2, Trash2 } from "lucide-react";
+import { Download, Globe, Link2, Loader2, Lock, MapPin, Share2, Trash2 } from "lucide-react";
 import { ClaimLists, unclaimedLocalIds } from "@/components/auth/ClaimLists";
 import { ShareDialog, type ShareTarget } from "@/components/share/ShareDialog";
 import { isVerifiedAccount, markSignedOut, refreshSession, useSession } from "@/hooks/useSession";
-import { deleteAccount, fetchAccount, fetchMyLists, removeList, saveDisplayName } from "@/lib/accounts/client";
-import { checkDisplayName, DISPLAY_NAME_MAX } from "@/lib/accounts/display-name";
+import { deleteAccount, fetchAccount, fetchMyLists, removeList } from "@/lib/accounts/client";
 import { DELETE_CONFIRMATION } from "@/lib/accounts/limits";
-import type { ListMeta } from "@/lib/accounts/types";
+import { profilePath } from "@/lib/accounts/profile-rules";
+import type { ListMeta, ProfileSettings } from "@/lib/accounts/types";
 import { signOutOnServer } from "@/lib/auth/session-client";
 import { trackEvent } from "@/lib/analytics";
 
@@ -31,8 +31,8 @@ export default function AccountPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
-  // undefined: not loaded yet; null: no name set.
-  const [displayName, setDisplayName] = useState<string | null | undefined>(undefined);
+  // null until loaded (or when it couldn't be read).
+  const [profile, setProfile] = useState<{ settings: ProfileSettings; displayName: string | null } | null>(null);
 
   // The session is gone (expired, or cancelled on another device): drop the UI back to signed out.
   const sessionLost = useCallback(() => {
@@ -61,13 +61,16 @@ export default function AccountPage() {
     };
   }, [verified, reloadKey, sessionLost]);
 
-  // The name shown on shared lists (reloaded too, since the Share dialog can set it).
+  // The profile summary (reloaded too, since the Share dialog can set the name and stopping a share
+  // takes a list off the profile).
   useEffect(() => {
     if (!verified) return;
     let cancelled = false;
     void (async () => {
       const r = await fetchAccount();
-      if (!cancelled && r.ok) setDisplayName(r.account.displayName);
+      if (!cancelled && r.ok && r.account.profile) {
+        setProfile({ settings: r.account.profile, displayName: r.account.displayName });
+      }
     })();
     return () => {
       cancelled = true;
@@ -85,7 +88,7 @@ export default function AccountPage() {
         <div className="max-w-md glass-card-strong rounded-3xl p-8 text-center space-y-3" role="status">
           <h1 className="text-2xl font-bold text-violet-950">Your account has been deleted</h1>
           <p className="text-sm text-violet-700">
-            Your saved lists, your account record and your email address were removed from PortalGo, and every device was signed out.
+            Your saved lists, your profile, your account record and your email address were removed from PortalGo, and every device was signed out.
           </p>
           <Link href="/" className="btn-primary inline-block rounded-full px-6 py-2.5">Back to PortalGo</Link>
         </div>
@@ -190,6 +193,7 @@ export default function AccountPage() {
                           {list.shareId && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800" data-testid="shared-badge">
                               <Link2 className="h-3 w-3" aria-hidden /> Shared by link{list.showName ? " · name shown" : ""}
+                              {list.onProfile ? " · on profile" : ""}
                             </span>
                           )}
                           {list.from === "shared" && (
@@ -227,16 +231,7 @@ export default function AccountPage() {
               </ul>
             )}
 
-            {displayName !== undefined && (
-              <ProfileName
-                initial={displayName}
-                onSaved={(name) => {
-                  setDisplayName(name);
-                  setNotice(name ? "Name saved." : "Name removed. Your shared lists no longer show a name.");
-                }}
-                onUnauthenticated={sessionLost}
-              />
-            )}
+            {profile && <ProfileSummary settings={profile.settings} displayName={profile.displayName} />}
           </>
         )}
 
@@ -269,7 +264,7 @@ export default function AccountPage() {
             <summary className="cursor-pointer text-sm font-semibold text-rose-700">Delete my account</summary>
             <div className="mt-3 space-y-3 text-sm text-violet-900">
               <p>
-                This permanently deletes your saved lists, your account, your name and your email address from PortalGo, and signs you out everywhere. It can&apos;t be undone. Your share links stop working at once; copies other people already saved stay with them.
+                This permanently deletes your saved lists, your profile, your account, your name and your email address from PortalGo, and signs you out everywhere. It can&apos;t be undone. Your share links and profile link stop working at once; copies other people already saved stay with them.
               </p>
               <label className="block">
                 Type <strong>{DELETE_CONFIRMATION}</strong> to confirm
@@ -297,69 +292,34 @@ export default function AccountPage() {
   );
 }
 
-/** The optional name shown on shared lists, on links where the owner turns it on. */
-function ProfileName({
-  initial,
-  onSaved,
-  onUnauthenticated,
-}: {
-  initial: string | null;
-  onSaved: (name: string | null) => void;
-  onUnauthenticated: () => void;
-}) {
-  const [draft, setDraft] = useState(initial ?? "");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function save(next: string | null) {
-    if (next !== null) {
-      const check = checkDisplayName(next);
-      if (!check.ok) return setError(check.message);
-      next = check.value;
-    }
-    setSaving(true);
-    setError(null);
-    const r = await saveDisplayName(next);
-    setSaving(false);
-    if (!r.ok) {
-      if (r.unauthenticated) return onUnauthenticated();
-      return setError(r.message);
-    }
-    setDraft(r.displayName ?? "");
-    onSaved(r.displayName);
-  }
-
+/** Where the profile stands, and the way to its settings (name, handle, bio, which lists it shows). */
+function ProfileSummary({ settings, displayName }: { settings: ProfileSettings; displayName: string | null }) {
+  const live = settings.public && settings.handle;
   return (
-    <section className="glass-card-strong space-y-3 rounded-2xl p-5" aria-labelledby="name-heading">
-      <h2 id="name-heading" className="text-lg font-bold text-violet-950">Your name on shared lists</h2>
-      <p className="text-sm text-violet-700">
-        Optional. Shown as &ldquo;Shared by …&rdquo; only on links where you turn it on, to anyone with that link.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <input
-          aria-label="Your name on shared lists"
-          value={draft}
-          maxLength={DISPLAY_NAME_MAX * 2}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="e.g. Sam"
-          autoComplete="nickname"
-          className="min-w-0 flex-1 rounded-xl border border-violet-200 bg-white/80 px-3 py-2 text-sm"
-        />
-        <button
-          type="button"
-          disabled={saving || !draft.trim() || draft.trim() === initial}
-          onClick={() => void save(draft)}
-          className="btn-secondary rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-        {initial && (
-          <button type="button" disabled={saving} onClick={() => void save(null)} className="rounded-xl px-3 py-2 text-sm underline text-violet-700">
-            Remove name
-          </button>
-        )}
+    <section className="glass-card-strong flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5" aria-labelledby="profile-heading">
+      <div className="min-w-0 flex-1 space-y-1">
+        <h2 id="profile-heading" className="flex items-center gap-2 text-lg font-bold text-violet-950">
+          {live ? <Globe className="h-5 w-5 text-emerald-600" aria-hidden /> : <Lock className="h-5 w-5 text-violet-400" aria-hidden />}
+          Your profile
+        </h2>
+        <p className="text-sm text-violet-700">
+          {live ? (
+            <>
+              Public at{" "}
+              <Link href={profilePath(settings.handle!)} className="font-semibold underline">
+                {profilePath(settings.handle!)}
+              </Link>
+              .
+            </>
+          ) : (
+            "Off. Turn it on to show your name, a short bio and the lists you pick on a page you can send people."
+          )}
+          {displayName ? ` Your name: ${displayName}.` : ""}
+        </p>
       </div>
-      {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
+      <Link href="/account/profile" className="btn-secondary rounded-full px-5 py-2 text-sm">
+        {live ? "Edit profile" : "Set up profile"}
+      </Link>
     </section>
   );
 }

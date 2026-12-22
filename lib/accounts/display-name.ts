@@ -23,7 +23,7 @@ const HIDDEN_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0xfeff, 0xfeff],
 ];
 
-function hasHiddenChars(value: string): boolean {
+export function hasHiddenChars(value: string): boolean {
   for (const ch of value) {
     const code = ch.codePointAt(0) ?? 0;
     if (HIDDEN_RANGES.some(([from, to]) => code >= from && code <= to)) return true;

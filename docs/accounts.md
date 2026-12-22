@@ -14,7 +14,8 @@ account deletion. Design record: [decision 0001](decisions/0001-user-accounts.md
 |---|---|
 | **Sign in with** | Google · Apple · an emailed link (no password) · email and password (with email verification and password reset) |
 | **Saved lists** | A list made while signed in is saved automatically. Lists already in the browser can be added after signing in ("Add to my account?" on `/account`) |
-| **My lists** (`/account`) | Open, share or remove a list; set a display name; download all data as JSON; sign out of all devices; delete the account |
+| **My lists** (`/account`) | Open, share or remove a list; see whether the profile is on; download all data as JSON; sign out of all devices; delete the account |
+| **Public profile** (`/u/{handle}`) | Off until the person turns it on, in **Profile** (`/account/profile`): a handle, a display name, a one-line bio and the shared lists they pick. Anyone with the link can open it; nothing lists or indexes it. See [Profiles](#profiles) |
 | **Share a list** | **Share** on a list (or on My lists) makes a link, `/s/{shareId}`, that works until the owner stops sharing it. Optionally it shows the owner's display name ("Shared by Sam"). See [Sharing](#sharing) |
 | **Save a shared list** | Whoever opens a share link can keep it: signed in, with **Save to my account** (a copy labelled "Shared with you"); otherwise it stays in their browser and is offered to their account when they sign in |
 | **Quota** | A verified account uses the same per-email daily counter as a typed email, so signing in does not double anyone's allowance. The IP limit and the global budget still apply |
@@ -48,9 +49,10 @@ Firestore, server access only:
 
 | Document | Holds |
 |---|---|
-| `users/{uid}` | verified email, sign-in methods, created / last sign-in, optional `displayName`, and an index of saved lists (title, destination, count, date, and `shareId` / `showName` while shared, `from: "shared"` for a copy saved from someone's link; max 100) |
+| `users/{uid}` | verified email, sign-in methods, created / last sign-in, optional `displayName`, optional `profile` (`handle`, `bio`, `public`), and an index of saved lists (title, destination, count, date, and `shareId` / `showName` / `onProfile` while shared, `from: "shared"` for a copy saved from someone's link; max 100) |
 | `saved_lists/{uid}_{listId}` | a private **copy** of one saved list. `extractionDebug` (raw caption text) is not kept |
 | `shares/{shareId}` | a share link: `ownerUid`, `listId`, `showName`, `createdAt`. **No content**: it points at the owner's copy |
+| `handles/{handle}` | a claimed profile handle: `uid`, `createdAt`. Binding only while that account's `profile.handle` names it |
 
 A copy, not a pointer to the public share document: the share copy expires after 30 days and is visible to
 anyone with the link, so deleting an account must never touch it, and holding someone's link must give no way to
@@ -91,6 +93,33 @@ link** is different:
 Without an account (or with accounts off), **Share** offers the list's own `/places/` link and says until when it
 works.
 
+### Profiles
+
+A public profile is a page a person can send: `/u/{handle}` shows their display name, a one-line bio, the month
+they joined, and the lists they chose to show, each linking to its share link. The code is `lib/accounts/profiles.ts`
+(store), `lib/accounts/profile-rules.ts` (handle and bio rules, shared with the browser), `app/u/[handle]` (the
+page) and `app/account/profile` (the owner's settings).
+
+- **Off until turned on**, and only with a handle. Turning it off keeps the handle, so turning it on again gives the
+  same link. Every "no" (off, unknown handle, renamed, account deleted) shows the same page, so a stranger can't tell
+  who has an account.
+- **Handles** are 3–30 lowercase letters, digits and single hyphens, starting with a letter. Words that read as
+  PortalGo, one of its pages or its staff (`admin`, `support`, `signin`, anything with "portalgo"…) are reserved.
+  A handle is claimed in `handles/{handle}` inside the same transaction that sets it, so two accounts can't hold
+  one. **Renaming frees the old handle at once**: old links stop working and someone else may take it; the settings
+  page says so before saving. A claim counts only while its account's `profile.handle` names it (the share-link rule),
+  so a leftover record never blocks anyone and never opens a profile.
+- **Bio**: optional, one line, up to 160 characters, no email address or web link, nothing invisible. The name uses
+  the display-name rules. Both are re-checked when read and always rendered as plain text.
+- **Lists**: only lists that are shared by link *and* picked (`onProfile`), up to 30, and only while their share
+  record exists. Showing an unshared list shares it first (counted as `list_shared`); taking it off keeps the link.
+  Stopping a share or removing the list takes it off the profile. The profile reads titles and counts from the
+  owner's list index, never the lists' content.
+- **Never reveals** the uid or email. `noindex` like share pages: the person chose to show it, not to be found.
+  Rendered per request, so turning it off or taking a list off works at once.
+- **Owner view**: on their own profile, signed-in owners see **Edit profile**; the page learns this in the browser
+  by comparing handles, so the server-rendered page never knows who owns it.
+
 ### Privacy rules the code enforces
 
 - Account data exists only for a **verified** email. An unverified password sign-up gets a session but no stored
@@ -98,11 +127,11 @@ works.
   whoever really owns that address.
 - Every wrong-credentials failure shows the same sentence, and "email already in use" does not confirm that an
   account exists.
-- **Delete my account** removes, in this order: share links, saved lists, the account record (with the display
-  name), the email lead, then the sign-in identity (which ends every session on every device). Copies other people
-  already saved from a share link are theirs and stay. If the last step fails the person is still signed in and
-  simply retries. Usage counters are keyed by a one-way hash and expire after 48 hours, so deleting a lead does not
-  reset anyone's daily quota.
+- **Delete my account** removes, in this order: the profile handle, share links, saved lists, the account record
+  (with the display name and profile), the email lead, then the sign-in identity (which ends every session on every
+  device). Copies other people already saved from a share link are theirs and stay. If the last step fails the
+  person is still signed in and simply retries. Usage counters are keyed by a one-way hash and expire after 48
+  hours, so deleting a lead does not reset anyone's daily quota.
 - Plain sign-out only clears *this browser's* cookies. **Sign out of all devices** (and account deletion) cancels
   every session.
 

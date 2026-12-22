@@ -6,6 +6,20 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Public profiles** (needs accounts on). A person can turn on a page at `/u/{handle}` that shows their display name,
+  a one-line bio, the month they joined and the shared lists they pick (up to 30), each opening its share link. Off
+  by default; managed on a new **Profile** page (`/account/profile`, also in the account menu), which now also holds
+  the display name (moved from My lists, which shows a profile summary instead). Handles are 3–30 lowercase
+  letters, digits and hyphens, with PortalGo-like and page names reserved; they are claimed in `handles/{handle}`
+  in the same transaction that sets them, and renaming frees the old one. Bios are one line, up to 160 characters,
+  with no email or link. Showing an unshared list shares it; stopping a share or removing the list takes it off the
+  profile. Profiles never show the uid or email, are `noindex`, render per request, and show one "not available"
+  page for every missing case. Export and account deletion cover the profile and handle. New routes
+  `PATCH /api/account/profile` and `PUT /api/account/lists/:id/profile`; `GET /api/account` returns `profile`. The
+  in-memory Firestore gains `delete` in transactions. New counters `profile_published`, `profile_opened` and GA4
+  events `profile_viewed`, `profile_saved`, `profile_list_toggled`, `profile_link_copied` (no names or handles).
+  Design and privacy rules: `docs/accounts.md` → Profiles. Tests: 40 new (profile store and rules, profile
+  routes, client calls).
 - **Share a list by link, and save lists others share** (needs accounts on). **Share** on a list, or on My lists,
   makes a link, `/s/{shareId}`, that anyone with it can open, and that works until the owner stops sharing, removes the
   list or deletes the account; each ends it at once. The link has its own random id, points at the owner's private
