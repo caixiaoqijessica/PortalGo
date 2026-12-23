@@ -209,3 +209,51 @@ test("works but Google geocoding and Places are denied: degraded, one denied cal
   }
   assert.ok(!JSON.stringify(record).includes("fake-maps-key"), "no API keys in the run record");
 });
+
+test("keeps Google's place id on each place it finds, so a trip can merge places across videos", async () => {
+  process.env.ZHIPU_API_KEY = "test-key";
+  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY = "fake-maps-key";
+  process.env.GOOGLE_PLACES_API_KEY = "fake-places-key";
+
+  stubFetch((url, init) => {
+    if (url.includes("youtube.com/oembed")) return json({ title: "Lisbon: Time Out Market and Pastéis de Belém", author_name: "creator" });
+    if (url.includes("open.bigmodel.cn")) {
+      return json({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              destination: "Lisbon",
+              country: "Portugal",
+              title: "Lisbon eats",
+              days: [],
+              places: [
+                { name: "Time Out Market", confidence: 95, whyVisit: "Dozens of Lisbon's best cooks under one roof.", evidence: "Time Out Market", order: 1 },
+                { name: "Pastéis de Belém", confidence: 95, whyVisit: "The original custard tarts, warm from the oven.", evidence: "Pastéis de Belém", order: 2 },
+              ],
+            }),
+          },
+        }],
+      });
+    }
+    if (url.includes("maps.googleapis.com/maps/api/geocode")) {
+      return json({ status: "OK", results: [{ geometry: { location: { lat: 38.707, lng: -9.146 } } }] });
+    }
+    if (url.includes("places.googleapis.com")) {
+      const { textQuery } = JSON.parse(String(init.body));
+      // One place answered with an id, one (as Google sometimes does) without.
+      if (textQuery.startsWith("Time Out Market")) {
+        return json({ places: [{ id: "ChIJ-time-out-market", displayName: { text: "Time Out Market Lisboa" }, rating: 4.5 }] });
+      }
+      return json({ places: [{ displayName: { text: "Pastéis de Belém" }, rating: 4.6 }] });
+    }
+    return new Response(`unexpected ${url}`, { status: 500 });
+  });
+
+  const { result, error } = await run("https://www.youtube.com/shorts/lisbon1");
+
+  assert.equal(error, null, `pipeline should finish: ${error && error.message}`);
+  const byName = Object.fromEntries(result.places.map((p) => [p.name, p]));
+  assert.equal(byName["Time Out Market"].details.googlePlaceId, "ChIJ-time-out-market");
+  assert.equal(byName["Time Out Market"].details.rating, 4.5);
+  assert.equal("googlePlaceId" in byName["Pastéis de Belém"].details, false);
+});

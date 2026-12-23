@@ -13,9 +13,27 @@ const { MemorySupabase } = require(path.join(out, "lib/demo/memory-supabase.js")
 const mem = new MemorySupabase();
 /** Tables to break: every request to them answers with this error instead. */
 const broken = new Map();
+/** Tables whose updates match no row, as if another write always got there first. */
+const stale = new Set();
 const client = {
   from(table) {
     const builder = mem.from(table);
+    if (stale.has(table)) {
+      let updating = false;
+      const proxy = new Proxy(builder, {
+        get(target, prop) {
+          if (prop === "update") return () => ((updating = true), proxy);
+          if (prop === "then" && updating) {
+            return (ok, ko) => Promise.resolve({ data: [], error: null, count: null }).then(ok, ko);
+          }
+          const value = target[prop];
+          if (typeof value !== "function") return value;
+          if (prop === "then") return value.bind(target);
+          return (...args) => (value.apply(target, args), proxy);
+        },
+      });
+      return proxy;
+    }
     if (!broken.has(table)) return builder;
     const error = broken.get(table);
     const proxy = new Proxy(builder, {
@@ -49,6 +67,7 @@ const tiktok = (n) => `https://www.tiktok.com/@eats/video/${n}`;
 beforeEach(() => {
   mem.clear();
   broken.clear();
+  stale.clear();
   fs.docs.clear();
 });
 
@@ -409,4 +428,106 @@ test("deleting the whole account (lib/accounts/store.ts) deletes the trips too, 
   await accounts.deleteAccountData(identity);
   assert.deepEqual(await rows("trips"), []);
   assert.ok(!fs.docs.has("users/alice"));
+});
+
+// ----- Places from videos (the background runner) -----
+
+const MARKET = { name: "Time Out Market", lat: 38.7069, lng: -9.1459, details: { googlePlaceId: "g-market", rating: 4.5 } };
+const BELEM = { name: "Pastéis de Belém", lat: 38.6975, lng: -9.2032, details: {} };
+
+async function videos(trip, count = 2) {
+  const res = await trips.addSources("alice", trip.id, Array.from({ length: count }, (_, i) => tiktok(i + 1)), now);
+  assert.equal(res.ok, true);
+  return res.added.map((s) => s.id);
+}
+
+test("a finished video's places join the trip, merged with what earlier videos found", async () => {
+  const trip = await newTrip();
+  const [s1, s2] = await videos(trip);
+  assert.deepEqual(await trips.savePlacesFromSource(trip.id, s1, [MARKET, BELEM], later), { ok: true, added: 2, merged: 0, placesInVideo: 2 });
+  const again = { ...MARKET, name: "Time Out Market Lisboa", details: { googlePlaceId: "g-market", photoUrl: "p.jpg" } };
+  assert.deepEqual(await trips.savePlacesFromSource(trip.id, s2, [again], later), { ok: true, added: 0, merged: 1, placesInVideo: 1 });
+
+  const detail = await trips.getTrip("alice", trip.id);
+  assert.deepEqual(
+    detail.places.map((p) => [p.name, p.googlePlaceId, p.seenIn]),
+    [["Time Out Market", "g-market", 2], ["Pastéis de Belém", null, 1]]
+  );
+  assert.deepEqual(detail.places[0].details, { googlePlaceId: "g-market", rating: 4.5, photoUrl: "p.jpg" });
+  assert.deepEqual(detail.sources.map((s) => [s.status, s.placesFound]), [["done", 2], ["done", 1]]);
+  assert.equal(detail.updatedAt, later.toISOString());
+});
+
+test("saving the same video's places again changes nothing (a retried step is harmless)", async () => {
+  const trip = await newTrip();
+  const [s1] = await videos(trip);
+  await trips.savePlacesFromSource(trip.id, s1, [MARKET, BELEM], now);
+  const before = await rows("trip_places");
+  assert.deepEqual(await trips.savePlacesFromSource(trip.id, s1, [MARKET, BELEM], later), { ok: true, added: 0, merged: 2, placesInVideo: 2 });
+  assert.deepEqual(await rows("trip_places"), before);
+  assert.equal((await trips.getTrip("alice", trip.id)).updatedAt, now.toISOString(), "nothing changed, so the trip isn't touched");
+});
+
+test("videos finishing at once all land: no mention is lost and no place is added twice", async () => {
+  const trip = await newTrip();
+  const [s1, s2, s3] = await videos(trip, 3);
+  await trips.savePlacesFromSource(trip.id, s1, [MARKET], now);
+  // Both videos mention a place already on the trip and a new one (with a Google id, so the
+  // database's unique key can settle which video adds it).
+  const belem = { ...BELEM, details: { googlePlaceId: "g-belem" } };
+  const results = await Promise.all([
+    trips.savePlacesFromSource(trip.id, s2, [MARKET, belem], later),
+    trips.savePlacesFromSource(trip.id, s3, [MARKET, belem], later),
+  ]);
+  assert.deepEqual(results.map((r) => r.ok), [true, true]);
+  const places = Object.fromEntries((await rows("trip_places")).map((p) => [p.name, [...p.source_ids].sort()]));
+  assert.deepEqual(places, { "Time Out Market": [s1, s2, s3].sort(), "Pastéis de Belém": [s2, s3].sort() });
+});
+
+test("two videos adding the same new place at once: the unique key picks one, the other merges into it", async () => {
+  const trip = await newTrip();
+  const [s1, s2] = await videos(trip);
+  const results = await Promise.all([
+    trips.savePlacesFromSource(trip.id, s1, [MARKET], later),
+    trips.savePlacesFromSource(trip.id, s2, [{ ...MARKET, name: "Time Out Market Lisboa" }], later),
+  ]);
+  assert.deepEqual(results.map((r) => [r.ok, r.added + r.merged]), [[true, 1], [true, 1]]);
+  assert.deepEqual(results.map((r) => r.added).sort(), [0, 1]);
+  const places = await rows("trip_places");
+  assert.equal(places.length, 1);
+  assert.deepEqual([...places[0].source_ids].sort(), [s1, s2].sort());
+});
+
+test("if another write keeps getting there first, saving gives up after a few fresh tries and throws", async () => {
+  const trip = await newTrip();
+  const [s1, s2] = await videos(trip);
+  await trips.savePlacesFromSource(trip.id, s1, [MARKET], now);
+  stale.add("trip_places");
+  await assert.rejects(trips.savePlacesFromSource(trip.id, s2, [MARKET], later), /trips merge failed/);
+  stale.clear();
+  assert.equal((await rows("trip_sources")).find((s) => s.id === s2).status, "queued", "the video isn't marked done");
+});
+
+test("a video that isn't on the trip (or was deleted meanwhile) is refused without writing anything", async () => {
+  const trip = await newTrip();
+  const other = await newTrip("bob", { name: "Bob's trip" });
+  const [s1] = await videos(trip);
+  for (const [tripId, sourceId] of [[other.id, s1], [trip.id, MISSING_TRIP], ["not-a-uuid", s1], [trip.id, "nope"]]) {
+    const res = await trips.savePlacesFromSource(tripId, sourceId, [MARKET], later);
+    assert.deepEqual([res.ok, res.code], [false, "NOT_FOUND"]);
+  }
+  assert.deepEqual(await rows("trip_places"), []);
+});
+
+test("a database failure while saving places throws, so the runner retries the video", async () => {
+  const trip = await newTrip();
+  const [s1] = await videos(trip);
+  broken.set("trip_places", { code: "XX000", message: "boom" });
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    await assert.rejects(trips.savePlacesFromSource(trip.id, s1, [MARKET], later), /trips merge_read failed/);
+  } finally {
+    console.error = quiet;
+  }
 });

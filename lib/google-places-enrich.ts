@@ -231,6 +231,9 @@ function mapGooglePlaceToDetails(
     ...(place.websiteUri ? { officialWebsite: place.websiteUri } : {}),
     ...(photoName ? { photoUrl: buildPhotoUrl(photoName, apiKey) } : {}),
     ...(types.length ? { placeTypes: types } : {}),
+    ...(typeof place.id === "string" && place.id.trim()
+      ? { googlePlaceId: place.id.trim() }
+      : {}),
   };
 }
 

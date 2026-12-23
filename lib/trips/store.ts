@@ -9,11 +9,12 @@
  * and a route answers 503.
  *
  * Adding videos only records them as queued. Processing them is the background runner's job
- * (decision 0003, phase 0 spike).
+ * (decision 0003, phase 0 spike); it hands each video's places to `savePlacesFromSource`.
  */
 import { randomUUID } from "node:crypto";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from "../supabase/admin";
+import { planMerge, type FoundPlace, type PlaceValues, type TripPlaceState } from "./merge";
 import {
   can,
   checkLinks,
@@ -50,6 +51,8 @@ export type Refusal = { ok: false; code: TripErrorCode; message: string };
 const refuse = (code: TripErrorCode, message: string): Refusal => ({ ok: false, code, message });
 
 const NOT_FOUND = refuse("NOT_FOUND", "This trip doesn't exist, or you're not a member of it.");
+/** What a route answers when getTrip finds nothing: the same words as every other refusal of a stranger. */
+export const TRIP_NOT_FOUND: Refusal = NOT_FOUND;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -405,6 +408,122 @@ export async function addSources(
     if (added.length > 0) await touch(tripId, now);
   }
   return { ok: true, added, alreadyAdded, repeated: checked.repeated, invalid: checked.invalid };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Places from videos (for the background runner, which acts for nobody)
+
+type MergeRow = PlaceRow & { updated_at: string };
+
+/** Fresh reads before giving up when other videos of the trip keep finishing at the same moment. */
+const MERGE_ATTEMPTS = 4;
+
+function toMergeState(row: MergeRow): TripPlaceState {
+  return {
+    id: row.id,
+    name: row.name,
+    googlePlaceId: row.google_place_id ?? null,
+    lat: row.lat ?? null,
+    lng: row.lng ?? null,
+    details: row.details ?? {},
+    sourceIds: row.source_ids ?? [],
+  };
+}
+
+function placeColumns(values: PlaceValues): Record<string, unknown> {
+  return {
+    name: values.name,
+    google_place_id: values.googlePlaceId,
+    lat: values.lat,
+    lng: values.lng,
+    details: values.details,
+    source_ids: values.sourceIds,
+  };
+}
+
+export type SavePlacesOutcome =
+  | {
+      ok: true;
+      /** Places new to the trip. */
+      added: number;
+      /** Places the trip already had that this video also mentions (now "seen in" one more). */
+      merged: number;
+      /** How many of the trip's places the video mentions. */
+      placesInVideo: number;
+    }
+  | Refusal;
+
+/**
+ * Merge the places one video found into its trip (lib/trips/merge.ts) and mark the video done.
+ *
+ * For the background runner, not for a person: there is no caller and no access check, so no route
+ * may call it with ids from a request. Safe to repeat: a retried step changes nothing the first try
+ * already saved.
+ *
+ * Two videos of one trip can finish together. Each change to a place only applies if the place's
+ * `updated_at` is still what this run read, and a new place whose Google id another run has just
+ * added fails the unique key; either way this run reads the places again and plans afresh.
+ */
+export async function savePlacesFromSource(
+  tripId: string,
+  sourceId: string,
+  found: FoundPlace[],
+  now: Date = new Date()
+): Promise<SavePlacesOutcome> {
+  const gone = refuse("NOT_FOUND", "That video isn't on this trip.");
+  if (!UUID.test(tripId) || !UUID.test(sourceId)) return gone;
+  const client = db();
+  const source = await client.from("trip_sources").select("id").eq("id", sourceId).eq("trip_id", tripId).maybeSingle();
+  if (source.error) failed("merge_source", source.error);
+  // The video (or the whole trip) was deleted while it was processing.
+  if (!source.data) return gone;
+
+  const at = now.toISOString();
+  for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
+    const rows = await client
+      .from("trip_places")
+      .select("id, name, google_place_id, lat, lng, details, source_ids, updated_at")
+      .eq("trip_id", tripId);
+    if (rows.error) failed("merge_read", rows.error);
+    const current = (rows.data ?? []) as MergeRow[];
+    const version = new Map(current.map((row) => [row.id, row.updated_at]));
+    const plan = planMerge(current.map(toMergeState), found, sourceId);
+
+    let raced = false;
+    for (const { id, values } of plan.updates) {
+      const res = await client
+        .from("trip_places")
+        .update({ ...placeColumns(values), updated_at: at })
+        .eq("id", id)
+        .eq("trip_id", tripId)
+        .eq("updated_at", version.get(id) as string)
+        .select("id");
+      if (res.error) failed("merge_update", res.error);
+      if ((res.data ?? []).length === 0) {
+        raced = true;
+        break;
+      }
+    }
+    if (raced) continue;
+
+    if (plan.inserts.length > 0) {
+      const res = await client
+        .from("trip_places")
+        .insert(plan.inserts.map((values) => ({ trip_id: tripId, ...placeColumns(values), created_at: at, updated_at: at })));
+      if (res.error?.code === "23505") continue;
+      if (res.error) failed("merge_insert", res.error);
+    }
+
+    const done = await client
+      .from("trip_sources")
+      .update({ status: "done", error_code: null, places_found: plan.placesInVideo, updated_at: at })
+      .eq("id", sourceId)
+      .eq("trip_id", tripId);
+    if (done.error) failed("merge_done", done.error);
+    if (plan.inserts.length + plan.updates.length > 0) await touch(tripId, now);
+    return { ok: true, added: plan.inserts.length, merged: plan.placesInVideo - plan.inserts.length, placesInVideo: plan.placesInVideo };
+  }
+  failed("merge", { code: "CONFLICT" });
 }
 
 // ---------------------------------------------------------------------------------------------

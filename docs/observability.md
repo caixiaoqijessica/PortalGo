@@ -154,6 +154,9 @@ real links, and sample output is always labelled "Demo data" in the UI.
 - **Public profiles** (`/u/{handle}`) list some of a person's share links. Counters: `profile_published` (a
   profile went from off to on) and `profile_opened` (a profile page was served). Showing an unshared list on a
   profile shares it, so it also counts as `list_shared`. Design: `docs/accounts.md` → Profiles.
+- **Trips** (decision 0003; API only so far). Counters: `trip_created` and `trip_videos_added` (a batch added at
+  least one new video). Store failures are logged as `trips_store_failed` with the operation and the database's
+  error code only.
 
 ## What a run record contains
 

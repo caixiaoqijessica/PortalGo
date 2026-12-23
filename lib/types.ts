@@ -18,6 +18,11 @@ export type PlaceDetails = {
     | "video"
     | "glm";
   summaryAttribution?: string;
+  /**
+   * Google's id for the place (Places API `id`), when Google found it. A trip merges the same
+   * place seen in different videos by this id. Google's terms let apps keep place ids.
+   */
+  googlePlaceId?: string;
   /** @deprecated use priceLabel */
   ticketPrice?: string;
 };

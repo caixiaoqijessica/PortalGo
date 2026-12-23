@@ -57,8 +57,8 @@ Firestore, server access only:
 Trips (decision 0003) live in Supabase Postgres instead, keyed by the same uid, server access only (row-level
 security on, no policies): `trips`, `trip_members`, `trip_sources`, `trip_places`, `place_ratings`,
 `trip_itineraries`. Schema and comments: `supabase/migrations/20261223000000_trips.sql`; access rules:
-`lib/trips/store.ts`. No emails or names are stored there. There is no trips page yet; the tables are in place for
-phase 1.
+`lib/trips/store.ts`. No emails or names are stored there. The API (`/api/trips/**`) is off unless
+`NEXT_PUBLIC_TRIPS_ENABLED` is on, and needs the same verified sign-in as saved lists; there is no trips page yet.
 
 A copy, not a pointer to the public share document: the share copy expires after 30 days and is visible to
 anyone with the link, so deleting an account must never touch it, and holding someone's link must give no way to
@@ -206,6 +206,8 @@ in Safari before relying on it.
 | `AUTH_EXCHANGES_PER_IP_HOUR` | Sign-in attempts per network per UTC hour (default 30; failed attempts count) |
 | `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Local testing only; ignored in production builds |
 | `FIREBASE_AUTH_PROXY` | Build-time, optional; see above |
+| `NEXT_PUBLIC_TRIPS_ENABLED` | `true` switches the trips API on (default off; needs accounts on and the Supabase service key) |
+| `TRIPS_WRITES_PER_HOUR` | Trips started plus batches of videos added, per account per UTC hour (default 60; fails closed) |
 
 ## Operating it
 

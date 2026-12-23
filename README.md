@@ -78,6 +78,8 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `NEXT_PUBLIC_FIREBASE_API_KEY` / `_AUTH_DOMAIN` / `_PROJECT_ID` / `_APP_ID` | Accounts only: the Firebase **web app** config (public by design). Without them only the demo sign-in is offered |
 | `AUTH_SESSION_DAYS` | Accounts only: how long a sign-in lasts, 1–14 days (default 7) |
 | `AUTH_EXCHANGES_PER_IP_HOUR` | Accounts only: sign-in attempts one network may make per UTC hour (default 30) |
+| `NEXT_PUBLIC_TRIPS_ENABLED` | Optional: `true` turns on the trips API ([decision 0003](docs/decisions/0003-trips-platform.md)). Off by default; also needs accounts on and `SUPABASE_SERVICE_ROLE_KEY` with the trips migration applied |
+| `TRIPS_WRITES_PER_HOUR` | Trips only: trips one account may start plus batches of videos it may add, per UTC hour (default 60) |
 | `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Accounts, local testing only: `host:port` of the Firebase Auth Emulator; ignored in production builds |
 | `FIREBASE_AUTH_PROXY` | Accounts, build-time, optional: `true` serves Firebase's sign-in helper pages from your own domain (see `docs/accounts.md`) |
 | `ZHIPU_API_KEY` | **Required for real extraction** — GLM parses caption + on-screen text |

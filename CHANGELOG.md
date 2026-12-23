@@ -6,6 +6,25 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Trips API** (decision 0003, phase 1 begins; off by default: `NEXT_PUBLIC_TRIPS_ENABLED`, which also needs
+  accounts on and the Supabase service key). `GET`/`POST /api/trips` list and start trips; `GET`/`PATCH`/`DELETE
+  /api/trips/:id` open, change and delete one; `POST /api/trips/:id/sources` adds a batch of up to 30 video links
+  (queued: nothing processes them until the background runner exists); `PUT
+  /api/trips/:id/places/:placeId/rating` sets or clears the caller's want / maybe / skip. Every route needs a
+  verified, signed-in person, and writes must come from PortalGo itself; the store decides who sees and changes
+  what, and strangers get the same 404 as for a trip that doesn't exist. Bodies are size-capped (413), starting
+  trips and adding videos share an hourly brake per account (`TRIPS_WRITES_PER_HOUR`, default 60; refused if it
+  can't be checked), and database failures answer 503 with no detail. Counters: `trip_created`,
+  `trip_videos_added`. No page uses the API yet.
+- **Merging places across a trip's videos** (`lib/trips/merge.ts`). The same Google place id means the same place;
+  without one, places within 150 m with matching names are merged (or, when one has no coordinates, exactly equal
+  names). When in doubt places stay apart. What the trip already has wins; gaps are filled from the new video;
+  saving a video again changes nothing. `savePlacesFromSource` in the store is what the runner will call for each
+  finished video: it is safe when two videos of a trip finish together (each change applies only if the place is
+  unchanged since it was read, and the unique key settles who adds a new place; the loser plans again).
+- **Google's place id is kept** on each place (`PlaceDetails.googlePlaceId`), from the Places lookup that already
+  asked for it. Results cached before this change don't have it and age out with the cache; merging falls back to
+  name and distance for them.
 - **Trip data model** (decision 0003, phase 0; no page uses it yet). A migration,
   `supabase/migrations/20261223000000_trips.sql`, adds `trips`, `trip_members` (owner / editor / viewer, one owner per
   trip), `trip_sources` (one row per video link, unique per trip by video identity, with import status),
