@@ -1,0 +1,493 @@
+/**
+ * Server-only. Trips in Supabase Postgres (supabase/migrations/20261223000000_trips.sql), through
+ * the service-role key, keyed by the Firebase uid of the signed-in person.
+ *
+ * The database has row-level security on and no policies, so THIS FILE is the access control:
+ * every function takes the caller's uid and checks their membership and role before reading or
+ * writing anything. Someone who isn't a member gets NOT_FOUND, never FORBIDDEN, so trip ids can't be
+ * probed. Expected refusals come back as `{ ok: false, code, message }`; database failures throw,
+ * and a route answers 503.
+ *
+ * Adding videos only records them as queued. Processing them is the background runner's job
+ * (decision 0003, phase 0 spike).
+ */
+import { randomUUID } from "node:crypto";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { getSupabaseAdmin, isSupabaseAdminConfigured } from "../supabase/admin";
+import {
+  can,
+  checkLinks,
+  checkTripFields,
+  isRating,
+  isRole,
+  MAX_SOURCES_PER_TRIP,
+  MAX_TRIPS_PER_ACCOUNT,
+  type TripAction,
+  type TripFieldCode,
+} from "./rules";
+import type {
+  PlaceRating,
+  TripDetail,
+  TripFields,
+  TripPlace,
+  TripRole,
+  TripSource,
+  TripSummary,
+} from "./types";
+
+export type TripErrorCode =
+  | TripFieldCode
+  | "BAD_REQUEST"
+  | "NOT_FOUND"
+  | "FORBIDDEN"
+  | "TRIP_LIMIT"
+  | "SOURCE_LIMIT"
+  | "NO_LINKS"
+  | "TOO_MANY_LINKS";
+
+export type Refusal = { ok: false; code: TripErrorCode; message: string };
+
+const refuse = (code: TripErrorCode, message: string): Refusal => ({ ok: false, code, message });
+
+const NOT_FOUND = refuse("NOT_FOUND", "This trip doesn't exist, or you're not a member of it.");
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Is trip storage set up? Without Supabase there are no trips (and none to export or delete). */
+export function tripsConfigured(): boolean {
+  return isSupabaseAdminConfigured();
+}
+
+function db(): SupabaseClient {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("trip storage is not configured");
+  return client;
+}
+
+/** Log a database failure by operation and code only (Postgres messages can carry values), then throw. */
+function failed(op: string, error: PostgrestError | { code?: string; message?: string }): never {
+  console.error(JSON.stringify({ event: "trips_store_failed", op, supabase_code: error.code ?? null }));
+  throw new Error(`trips ${op} failed`);
+}
+
+/** The tables don't exist yet (the migration isn't applied): Postgres's code, and PostgREST's. */
+function isMissingTable(error: { code?: string } | null): boolean {
+  return error?.code === "42P01" || error?.code === "PGRST205";
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rows
+
+type TripRow = {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  owner_uid: string;
+  name: string;
+  destination: string | null;
+  start_date: string | null;
+  day_count: number | null;
+  pace: TripSummary["pace"];
+  status: TripSummary["status"];
+};
+
+type SourceRow = {
+  id: string;
+  created_at: string;
+  url: string;
+  video_key: string;
+  platform: TripSource["platform"];
+  status: TripSource["status"];
+  error_code: string | null;
+  places_found: number | null;
+};
+
+type PlaceRow = {
+  id: string;
+  name: string;
+  google_place_id: string | null;
+  lat: number | null;
+  lng: number | null;
+  details: Record<string, unknown> | null;
+  source_ids: string[] | null;
+};
+
+function toSummary(row: TripRow, role: TripRole): TripSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    destination: row.destination ?? null,
+    startDate: row.start_date ?? null,
+    dayCount: row.day_count ?? null,
+    pace: row.pace,
+    status: row.status,
+    role,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toSource(row: SourceRow): TripSource {
+  return {
+    id: row.id,
+    url: row.url,
+    platform: row.platform,
+    status: row.status,
+    errorCode: row.error_code ?? null,
+    placesFound: row.places_found ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+function toPlace(row: PlaceRow, liveSources: Set<string>): TripPlace {
+  return {
+    id: row.id,
+    name: row.name,
+    googlePlaceId: row.google_place_id ?? null,
+    lat: row.lat ?? null,
+    lng: row.lng ?? null,
+    details: row.details ?? {},
+    seenIn: (row.source_ids ?? []).filter((id) => liveSources.has(id)).length,
+  };
+}
+
+/** The columns written from TripFields. */
+function fieldColumns(fields: Partial<TripFields>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (fields.name !== undefined) out.name = fields.name;
+  if (fields.destination !== undefined) out.destination = fields.destination;
+  if (fields.startDate !== undefined) out.start_date = fields.startDate;
+  if (fields.dayCount !== undefined) out.day_count = fields.dayCount;
+  if (fields.pace !== undefined) out.pace = fields.pace;
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Access
+
+/** The caller's role on a trip, or null when they aren't a member (or the id isn't a trip id). */
+export async function roleOn(uid: string, tripId: string): Promise<TripRole | null> {
+  if (!UUID.test(tripId)) return null;
+  const { data, error } = await db()
+    .from("trip_members")
+    .select("role")
+    .eq("trip_id", tripId)
+    .eq("uid", uid)
+    .maybeSingle();
+  if (error) failed("role", error);
+  const role = (data as { role?: unknown } | null)?.role;
+  return isRole(role) ? role : null;
+}
+
+type Access = { ok: true; role: TripRole } | Refusal;
+
+async function access(uid: string, tripId: string, action: TripAction): Promise<Access> {
+  const role = await roleOn(uid, tripId);
+  if (!role) return NOT_FOUND;
+  if (!can(role, action)) {
+    const what: Record<TripAction, string> = {
+      view: "open this trip",
+      rate: "rate places on this trip",
+      edit: "change this trip",
+      manage: "do that; only the trip's owner can",
+    };
+    return refuse("FORBIDDEN", `You can't ${what[action]}.`);
+  }
+  return { ok: true, role };
+}
+
+async function touch(tripId: string, now: Date): Promise<void> {
+  const { error } = await db().from("trips").update({ updated_at: now.toISOString() }).eq("id", tripId);
+  if (error) failed("touch", error);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Trips
+
+export type TripOutcome = { ok: true; trip: TripSummary } | Refusal;
+
+/** Start a trip. The caller becomes its owner and only member. */
+export async function createTrip(
+  uid: string,
+  input: Record<string, unknown>,
+  now: Date = new Date()
+): Promise<TripOutcome> {
+  const fields = checkTripFields(input, { partial: false });
+  if (!fields.ok) return refuse(fields.code, fields.message);
+
+  const client = db();
+  const owned = await client.from("trips").select("id", { count: "exact", head: true }).eq("owner_uid", uid);
+  if (owned.error) failed("count", owned.error);
+  // A soft limit: two trips started at the same instant can pass it together. It stops runaway
+  // scripts, which the route's rate limit also does.
+  if ((owned.count ?? 0) >= MAX_TRIPS_PER_ACCOUNT) {
+    return refuse("TRIP_LIMIT", `You can have up to ${MAX_TRIPS_PER_ACCOUNT} trips. Delete one you no longer need.`);
+  }
+
+  const at = now.toISOString();
+  const id = randomUUID();
+  const inserted = await client
+    .from("trips")
+    .insert({ id, owner_uid: uid, created_at: at, updated_at: at, ...fieldColumns(fields.value) })
+    .select()
+    .single();
+  if (inserted.error) failed("create", inserted.error);
+
+  const member = await client.from("trip_members").insert({ trip_id: id, uid, role: "owner", joined_at: at });
+  if (member.error) {
+    // Without its owner the trip would be unreachable: take it back out.
+    await client.from("trips").delete().eq("id", id);
+    failed("create_owner", member.error);
+  }
+  return { ok: true, trip: toSummary(inserted.data as TripRow, "owner") };
+}
+
+/** Every trip the caller is a member of, most recently changed first. */
+export async function listTrips(uid: string): Promise<TripSummary[]> {
+  const client = db();
+  const members = await client
+    .from("trip_members")
+    .select("trip_id, role")
+    .eq("uid", uid)
+    .order("joined_at", { ascending: false })
+    .limit(MAX_TRIPS_PER_ACCOUNT * 4);
+  if (members.error) failed("list_members", members.error);
+  const roles = new Map<string, TripRole>();
+  for (const row of (members.data ?? []) as Array<{ trip_id: string; role: unknown }>) {
+    if (isRole(row.role)) roles.set(row.trip_id, row.role);
+  }
+  if (roles.size === 0) return [];
+
+  const trips = await client
+    .from("trips")
+    .select("*")
+    .in("id", [...roles.keys()])
+    .order("updated_at", { ascending: false });
+  if (trips.error) failed("list", trips.error);
+  return ((trips.data ?? []) as TripRow[]).map((row) => toSummary(row, roles.get(row.id) as TripRole));
+}
+
+/** A trip with its videos, places and the caller's ratings; null unless the caller is a member. */
+export async function getTrip(uid: string, tripId: string): Promise<TripDetail | null> {
+  const role = await roleOn(uid, tripId);
+  if (!role) return null;
+  const client = db();
+  const [trip, sources, places, ratings] = await Promise.all([
+    client.from("trips").select("*").eq("id", tripId).maybeSingle(),
+    client.from("trip_sources").select("*").eq("trip_id", tripId).order("created_at"),
+    client.from("trip_places").select("*").eq("trip_id", tripId).order("created_at"),
+    client.from("place_ratings").select("place_id, rating").eq("trip_id", tripId).eq("uid", uid),
+  ]);
+  for (const res of [trip, sources, places, ratings]) if (res.error) failed("get", res.error);
+  if (!trip.data) return null;
+
+  const sourceRows = (sources.data ?? []) as SourceRow[];
+  const live = new Set(sourceRows.map((s) => s.id));
+  const myRatings: Record<string, PlaceRating> = {};
+  for (const row of (ratings.data ?? []) as Array<{ place_id: string; rating: unknown }>) {
+    if (isRating(row.rating)) myRatings[row.place_id] = row.rating;
+  }
+  return {
+    ...toSummary(trip.data as TripRow, role),
+    sources: sourceRows.map(toSource),
+    places: ((places.data ?? []) as PlaceRow[]).map((p) => toPlace(p, live)),
+    myRatings,
+  };
+}
+
+/** Change a trip's details (name, destination, dates, pace). Owners and editors. */
+export async function updateTrip(
+  uid: string,
+  tripId: string,
+  patch: Record<string, unknown>,
+  now: Date = new Date()
+): Promise<TripOutcome> {
+  const allowed = await access(uid, tripId, "edit");
+  if (!allowed.ok) return allowed;
+  const fields = checkTripFields(patch, { partial: true });
+  if (!fields.ok) return refuse(fields.code, fields.message);
+  const columns = fieldColumns(fields.value);
+  if (Object.keys(columns).length === 0) return refuse("BAD_REQUEST", "Send the trip details to change.");
+
+  const updated = await db()
+    .from("trips")
+    .update({ ...columns, updated_at: now.toISOString() })
+    .eq("id", tripId)
+    .select()
+    .maybeSingle();
+  if (updated.error) failed("update", updated.error);
+  if (!updated.data) return NOT_FOUND;
+  return { ok: true, trip: toSummary(updated.data as TripRow, allowed.role) };
+}
+
+/** Delete a trip and everything in it. Owner only. */
+export async function deleteTrip(uid: string, tripId: string): Promise<{ ok: true } | Refusal> {
+  const allowed = await access(uid, tripId, "manage");
+  if (!allowed.ok) return allowed;
+  const { error } = await db().from("trips").delete().eq("id", tripId);
+  if (error) failed("delete", error);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Videos
+
+export type AddSourcesOutcome =
+  | {
+      ok: true;
+      /** Newly added, queued for processing. */
+      added: TripSource[];
+      /** Links to videos the trip already has. */
+      alreadyAdded: string[];
+      /** Links repeated within this batch. */
+      repeated: string[];
+      /** What wasn't a supported video link. */
+      invalid: string[];
+    }
+  | Refusal;
+
+/**
+ * Add a batch of video links to a trip. Each video is added once per trip however it was pasted,
+ * even when two batches race (the database's unique key decides). Owners and editors.
+ */
+export async function addSources(
+  uid: string,
+  tripId: string,
+  input: unknown,
+  now: Date = new Date()
+): Promise<AddSourcesOutcome> {
+  const allowed = await access(uid, tripId, "edit");
+  if (!allowed.ok) return allowed;
+  const checked = checkLinks(input);
+  if (!checked.ok) return refuse(checked.code, checked.message);
+
+  const client = db();
+  const existing = await client.from("trip_sources").select("video_key").eq("trip_id", tripId);
+  if (existing.error) failed("sources_existing", existing.error);
+  const have = new Set(((existing.data ?? []) as Array<{ video_key: string }>).map((r) => r.video_key));
+  const fresh = checked.links.filter((link) => !have.has(link.videoKey));
+  const alreadyAdded = checked.links.filter((link) => have.has(link.videoKey)).map((link) => link.url);
+
+  if (have.size + fresh.length > MAX_SOURCES_PER_TRIP) {
+    const room = Math.max(0, MAX_SOURCES_PER_TRIP - have.size);
+    return refuse(
+      "SOURCE_LIMIT",
+      room === 0
+        ? `This trip already has ${MAX_SOURCES_PER_TRIP} videos, the most a trip can hold.`
+        : `This trip can take ${room} more video${room === 1 ? "" : "s"}. Add fewer links.`
+    );
+  }
+
+  let added: TripSource[] = [];
+  if (fresh.length > 0) {
+    const at = now.toISOString();
+    const inserted = await client
+      .from("trip_sources")
+      .upsert(
+        fresh.map((link) => ({
+          trip_id: tripId,
+          added_by: uid,
+          url: link.url,
+          video_key: link.videoKey,
+          platform: link.platform,
+          status: "queued",
+          created_at: at,
+          updated_at: at,
+        })),
+        { onConflict: "trip_id,video_key", ignoreDuplicates: true }
+      )
+      .select();
+    if (inserted.error) failed("sources_add", inserted.error);
+    added = ((inserted.data ?? []) as SourceRow[]).map(toSource);
+    // A video another batch added meanwhile was skipped by the database: report it as already there.
+    const addedKeys = new Set(((inserted.data ?? []) as SourceRow[]).map((r) => r.video_key));
+    for (const link of fresh) if (!addedKeys.has(link.videoKey)) alreadyAdded.push(link.url);
+    if (added.length > 0) await touch(tripId, now);
+  }
+  return { ok: true, added, alreadyAdded, repeated: checked.repeated, invalid: checked.invalid };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ratings
+
+/** Rate a place on a trip (want / maybe / skip), or clear the rating with null. Owners and editors. */
+export async function setRating(
+  uid: string,
+  tripId: string,
+  placeId: string,
+  rating: unknown,
+  now: Date = new Date()
+): Promise<{ ok: true; rating: PlaceRating | null } | Refusal> {
+  const allowed = await access(uid, tripId, "rate");
+  if (!allowed.ok) return allowed;
+  if (rating !== null && !isRating(rating)) {
+    return refuse("BAD_REQUEST", "Rate a place want, maybe or skip.");
+  }
+  const notOnTrip = refuse("NOT_FOUND", "That place isn't on this trip.");
+  if (!UUID.test(placeId)) return notOnTrip;
+
+  const client = db();
+  if (rating === null) {
+    const { error } = await client
+      .from("place_ratings")
+      .delete()
+      .eq("trip_id", tripId)
+      .eq("place_id", placeId)
+      .eq("uid", uid);
+    if (error) failed("rating_clear", error);
+    return { ok: true, rating: null };
+  }
+
+  const { error } = await client
+    .from("place_ratings")
+    .upsert(
+      { trip_id: tripId, place_id: placeId, uid, rating, updated_at: now.toISOString() },
+      { onConflict: "place_id,uid" }
+    );
+  // The foreign key refuses a place from another trip (or one deleted meanwhile).
+  if (error?.code === "23503") return notOnTrip;
+  if (error) failed("rating_set", error);
+  return { ok: true, rating };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The account's data (export and deletion)
+
+/** Every trip the person is a member of, in full, for the account export. */
+export async function exportAccountTrips(uid: string): Promise<TripDetail[]> {
+  if (!tripsConfigured()) return [];
+  const probe = await db().from("trip_members").select("trip_id").eq("uid", uid).limit(1);
+  if (isMissingTable(probe.error)) return [];
+  if (probe.error) failed("export_probe", probe.error);
+  const trips = await listTrips(uid);
+  const details = await Promise.all(trips.map((t) => getTrip(uid, t.id)));
+  return details.filter((d): d is TripDetail => d !== null);
+}
+
+/**
+ * Delete the person's trips data: the trips they own (with everything in them), their memberships
+ * of other trips (with their ratings there), and their uid on what they added to those trips.
+ * Idempotent. Throws on a database failure, so account deletion stops and can be repeated rather
+ * than leave data behind.
+ */
+export async function deleteAccountTrips(uid: string): Promise<void> {
+  if (!tripsConfigured()) return;
+  const client = db();
+  const owned = await client.from("trips").delete().eq("owner_uid", uid);
+  // Before the trips migration is applied there is nothing to delete.
+  if (isMissingTable(owned.error)) return;
+  if (owned.error) failed("account_delete_owned", owned.error);
+
+  const memberships = await client.from("trip_members").delete().eq("uid", uid);
+  if (memberships.error) failed("account_delete_memberships", memberships.error);
+
+  const authored: Array<[string, string]> = [
+    ["trip_sources", "added_by"],
+    ["trip_places", "suggested_by"],
+    ["trip_itineraries", "created_by"],
+  ];
+  for (const [table, column] of authored) {
+    const { error } = await client.from(table).update({ [column]: null }).eq(column, uid);
+    if (error) failed(`account_clear_${table}`, error);
+  }
+}

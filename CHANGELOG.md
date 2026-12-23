@@ -6,6 +6,25 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Trip data model** (decision 0003, phase 0; no page uses it yet). A migration,
+  `supabase/migrations/20261223000000_trips.sql`, adds `trips`, `trip_members` (owner / editor / viewer, one owner per
+  trip), `trip_sources` (one row per video link, unique per trip by video identity, with import status),
+  `trip_places`, `place_ratings` (want / maybe / skip; foreign keys tie each rating to a place on the same trip and
+  to a member) and `trip_itineraries` (versioned). Row-level security on with no policies; keyed by the Firebase uid.
+  `lib/trips/store.ts` is the access control: only members see a trip (strangers get the same "not found" as for a
+  missing trip), owners and editors change it, viewers only look, only owners delete. It creates, lists, opens,
+  updates and deletes trips, adds batches of up to 30 links (each video once per trip, 200 per trip, safe when two
+  batches race) and sets ratings; `lib/trips/rules.ts` holds the limits and input checks. Account export includes
+  trips; account deletion deletes owned trips, memberships and ratings and clears the uid elsewhere, and tolerates
+  the migration not being applied yet. The in-memory Postgres stand-in (`lib/demo/memory-supabase.ts`) now enforces
+  composite and unique keys (including partial ones), foreign keys, `on delete cascade`, uuid columns, `upsert`
+  with `onConflict` / `ignoreDuplicates`, and all-or-nothing requests. Tests: 44 new; each safeguard was checked by
+  breaking it.
+- **Decision record 0003, "From one video to whole trips"**: the trips roadmap (solo planner, then groups,
+  expenses and community), the options turned down, risks, and what would change our mind. The product brief gains
+  the trips direction, the next north star ("trips planned") and gates for video file upload and partner
+  bookings; the architecture doc plans bulk import on the queue-and-worker design (Vercel Workflow recommended,
+  not built).
 - **Public profiles** (needs accounts on). A person can turn on a page at `/u/{handle}` that shows their display name,
   a one-line bio, the month they joined and the shared lists they pick (up to 30), each opening its share link. Off
   by default; managed on a new **Profile** page (`/account/profile`, also in the account menu), which now also holds

@@ -3,13 +3,15 @@
  * mode can run the admin console with no database.
  *
  * It is a small query engine, not a mock: it really filters, sorts, limits, counts, inserts,
- * upserts, updates and deletes, and it reproduces the one piece of logic the app leaves to the
- * database (the generated `rice_score` column). It does NOT enforce CHECK constraints or row-level
- * security: the app validates input before writing, and demo mode has no untrusted writers.
+ * upserts, updates and deletes, and it reproduces the logic the app leaves to the database: the
+ * generated `rice_score` column, primary keys and unique constraints (23505), foreign keys (23503)
+ * and `on delete cascade`. It does NOT enforce CHECK constraints or row-level security: the app
+ * validates input before writing, and demo mode has no untrusted writers.
  *
- * Supported: from(t).select(cols, {count, head}) / insert / upsert / update / delete, filters
- * eq, neq, gt, gte, lt, lte, in, is, then order, limit, single, maybeSingle. Awaiting the builder
- * runs it and returns { data, error, count } like supabase-js does.
+ * Supported: from(t).select(cols, {count, head}) / insert / upsert(rows, {onConflict,
+ * ignoreDuplicates}) / update / delete, filters eq, neq, gt, gte, lt, lte, in, is, then order,
+ * limit, single, maybeSingle. Awaiting the builder runs it and returns { data, error, count } like
+ * supabase-js does. Each call is applied whole or not at all, like one PostgREST request.
  */
 import { randomUUID } from "node:crypto";
 
@@ -21,13 +23,66 @@ export type SupabaseResult = {
   count: number | null;
 };
 
-const PRIMARY_KEY: Record<string, string> = {
-  generation_runs: "id",
-  feedback_events: "id",
-  backlog_items: "id",
-  api_cost_rates: "metric",
-  itineraries: "id",
+type Unique = { columns: string[]; name: string; where?: (row: Row) => boolean };
+type ForeignKey = { columns: string[]; table: string; refColumns: string[] };
+/** `uuid` lists the uuid-typed columns: a value that isn't a uuid is an error there (22P02), as in Postgres. */
+type TableDef = { key: string[]; unique?: Unique[]; references?: ForeignKey[]; uuid?: string[] };
+
+const UUID_TEXT = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+
+function badUuid(table: string, column: string, value: unknown): SupabaseError | null {
+  if (!TABLES[table]?.uuid?.includes(column) || value == null) return null;
+  return typeof value === "string" && UUID_TEXT.test(value)
+    ? null
+    : { message: `invalid input syntax for type uuid: "${String(value)}"`, code: "22P02" };
+}
+
+/** The tables, with the keys and constraints of supabase/migrations (only what the app relies on). */
+const TABLES: Record<string, TableDef> = {
+  generation_runs: { key: ["id"] },
+  feedback_events: { key: ["id"] },
+  backlog_items: { key: ["id"] },
+  api_cost_rates: { key: ["metric"] },
+  itineraries: { key: ["id"] },
+  trips: { key: ["id"], uuid: ["id"] },
+  trip_members: {
+    key: ["trip_id", "uid"],
+    uuid: ["trip_id"],
+    unique: [{ columns: ["trip_id"], name: "trip_members_one_owner_idx", where: (r) => r.role === "owner" }],
+    references: [{ columns: ["trip_id"], table: "trips", refColumns: ["id"] }],
+  },
+  trip_sources: {
+    key: ["id"],
+    uuid: ["id", "trip_id", "run_id"],
+    unique: [{ columns: ["trip_id", "video_key"], name: "trip_sources_trip_id_video_key_key" }],
+    references: [{ columns: ["trip_id"], table: "trips", refColumns: ["id"] }],
+  },
+  trip_places: {
+    key: ["id"],
+    uuid: ["id", "trip_id"],
+    unique: [{ columns: ["trip_id", "google_place_id"], name: "trip_places_trip_id_google_place_id_key" }],
+    references: [{ columns: ["trip_id"], table: "trips", refColumns: ["id"] }],
+  },
+  place_ratings: {
+    key: ["place_id", "uid"],
+    uuid: ["trip_id", "place_id"],
+    references: [
+      { columns: ["trip_id", "place_id"], table: "trip_places", refColumns: ["trip_id", "id"] },
+      { columns: ["trip_id", "uid"], table: "trip_members", refColumns: ["trip_id", "uid"] },
+    ],
+  },
+  trip_itineraries: {
+    key: ["id"],
+    uuid: ["id", "trip_id"],
+    unique: [{ columns: ["trip_id", "version"], name: "trip_itineraries_trip_id_version_key" }],
+    references: [{ columns: ["trip_id"], table: "trips", refColumns: ["id"] }],
+  },
 };
+
+/** Do two rows hold the same values in these columns? A null never equals anything (Postgres rule). */
+function sameKey(a: Row, b: Row, columns: string[], bColumns: string[] = columns): boolean {
+  return columns.every((c, i) => a[c] != null && b[bColumns[i]] != null && a[c] === b[bColumns[i]]);
+}
 
 /** `round(reach * impact * confidence / effort, 2)`, the generated column on backlog_items. */
 export function riceScore(row: Row): number | null {
@@ -40,7 +95,8 @@ export function riceScore(row: Row): number | null {
 }
 
 function withDefaults(table: string, input: Row, now: string): Row {
-  const row: Row = { ...input };
+  // A copy, so changing the caller's object later never changes the stored row.
+  const row: Row = structuredClone(input);
   switch (table) {
     case "feedback_events":
       row.id ??= randomUUID();
@@ -61,6 +117,51 @@ function withDefaults(table: string, input: Row, now: string): Row {
       break;
     case "itineraries":
       row.created_at ??= now;
+      break;
+    case "trips":
+      row.id ??= randomUUID();
+      row.created_at ??= now;
+      row.updated_at ??= now;
+      row.destination ??= null;
+      row.start_date ??= null;
+      row.day_count ??= null;
+      row.pace ??= "normal";
+      row.status ??= "planning";
+      row.summary ??= null;
+      break;
+    case "trip_members":
+      row.joined_at ??= now;
+      break;
+    case "trip_sources":
+      row.id ??= randomUUID();
+      row.created_at ??= now;
+      row.updated_at ??= now;
+      row.status ??= "queued";
+      row.error_code ??= null;
+      row.run_id ??= null;
+      row.places_found ??= null;
+      row.attempts ??= 0;
+      break;
+    case "trip_places":
+      row.id ??= randomUUID();
+      row.created_at ??= now;
+      row.updated_at ??= now;
+      row.google_place_id ??= null;
+      row.lat ??= null;
+      row.lng ??= null;
+      row.details ??= {};
+      row.source_ids ??= [];
+      row.suggested_by ??= null;
+      break;
+    case "place_ratings":
+      row.updated_at ??= now;
+      break;
+    case "trip_itineraries":
+      row.id ??= randomUUID();
+      row.created_at ??= now;
+      row.params ??= {};
+      row.days ??= [];
+      row.locked ??= [];
       break;
     default:
       break;
@@ -93,6 +194,67 @@ function project(row: Row, columns: string | null): Row {
   return out;
 }
 
+function sameColumns(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((c) => b.includes(c));
+}
+
+/** The first constraint this row (replacing `previous`, or new) would break, or null. */
+function violation(
+  tables: Map<string, Row[]>,
+  table: string,
+  row: Row,
+  previous: Row | null
+): SupabaseError | null {
+  const def = TABLES[table];
+  for (const column of def.uuid ?? []) {
+    const bad = badUuid(table, column, row[column]);
+    if (bad) return bad;
+  }
+  const others = (tables.get(table) ?? []).filter((r) => r !== previous);
+  if (def.key.some((c) => row[c] == null)) {
+    return { message: `null value in column "${def.key.find((c) => row[c] == null)}" violates not-null constraint`, code: "23502" };
+  }
+  if (others.some((r) => sameKey(r, row, def.key))) {
+    return { message: `duplicate key value violates unique constraint "${table}_pkey"`, code: "23505" };
+  }
+  for (const unique of def.unique ?? []) {
+    if (unique.where && !unique.where(row)) continue;
+    const clash = others.some((r) => (!unique.where || unique.where(r)) && sameKey(r, row, unique.columns));
+    if (clash) return { message: `duplicate key value violates unique constraint "${unique.name}"`, code: "23505" };
+  }
+  for (const fk of def.references ?? []) {
+    // MATCH SIMPLE: a foreign key with any null column is not checked.
+    if (fk.columns.some((c) => row[c] == null)) continue;
+    const parents = tables.get(fk.table) ?? [];
+    if (!parents.some((p) => sameKey(row, p, fk.columns, fk.refColumns))) {
+      return {
+        message: `insert or update on table "${table}" violates foreign key constraint "${table}_${fk.columns.join("_")}_fkey"`,
+        code: "23503",
+      };
+    }
+  }
+  return null;
+}
+
+/** Delete rows and, like `on delete cascade`, every row that references them. */
+function cascadeDelete(tables: Map<string, Row[]>, table: string, doomed: Row[]): void {
+  if (doomed.length === 0) return;
+  const gone = new Set(doomed);
+  const rows = tables.get(table) ?? [];
+  const kept = rows.filter((r) => !gone.has(r));
+  rows.length = 0;
+  rows.push(...kept);
+  for (const [child, def] of Object.entries(TABLES)) {
+    for (const fk of def.references ?? []) {
+      if (fk.table !== table) continue;
+      const orphans = (tables.get(child) ?? []).filter((r) =>
+        doomed.some((parent) => sameKey(r, parent, fk.columns, fk.refColumns))
+      );
+      cascadeDelete(tables, child, orphans);
+    }
+  }
+}
+
 class QueryBuilder implements PromiseLike<SupabaseResult> {
   private op: "select" | "insert" | "upsert" | "update" | "delete" = "select";
   private payload: Row | Row[] | null = null;
@@ -103,6 +265,10 @@ class QueryBuilder implements PromiseLike<SupabaseResult> {
   private ordering: { column: string; ascending: boolean } | null = null;
   private max: number | null = null;
   private singleMode: "one" | "maybe" | null = null;
+  private conflictColumns: string[] | null = null;
+  /** A filter value Postgres would refuse to parse (a non-uuid for a uuid column). */
+  private invalidInput: SupabaseError | null = null;
+  private ignoreDuplicates = false;
 
   constructor(
     private readonly db: MemorySupabase,
@@ -120,9 +286,18 @@ class QueryBuilder implements PromiseLike<SupabaseResult> {
     this.payload = rows;
     return this;
   }
-  upsert(rows: Row | Row[]) {
+  /**
+   * `onConflict` names the columns of the primary key or unique constraint to merge on (default: the
+   * primary key). With `ignoreDuplicates`, rows that already exist are left alone and not returned
+   * (`on conflict do nothing`).
+   */
+  upsert(rows: Row | Row[], options?: { onConflict?: string; ignoreDuplicates?: boolean }) {
     this.op = "upsert";
     this.payload = rows;
+    if (options?.onConflict) {
+      this.conflictColumns = options.onConflict.split(",").map((c) => c.trim()).filter(Boolean);
+    }
+    this.ignoreDuplicates = options?.ignoreDuplicates === true;
     return this;
   }
   update(patch: Row) {
@@ -139,10 +314,15 @@ class QueryBuilder implements PromiseLike<SupabaseResult> {
     this.filters.push(test);
     return this;
   }
+  private parse(column: string, values: unknown[]) {
+    for (const value of values) this.invalidInput ??= badUuid(this.table, column, value);
+  }
   eq(column: string, value: unknown) {
+    this.parse(column, [value]);
     return this.where((r) => r[column] === value);
   }
   neq(column: string, value: unknown) {
+    this.parse(column, [value]);
     return this.where((r) => r[column] !== value);
   }
   gt(column: string, value: unknown) {
@@ -158,6 +338,7 @@ class QueryBuilder implements PromiseLike<SupabaseResult> {
     return this.where((r) => r[column] != null && compare(r[column], value) <= 0);
   }
   in(column: string, values: unknown[]) {
+    this.parse(column, values);
     return this.where((r) => values.includes(r[column]));
   }
   is(column: string, value: null | boolean) {
@@ -193,26 +374,45 @@ class QueryBuilder implements PromiseLike<SupabaseResult> {
   }
 
   private run(): SupabaseResult {
-    const rows = this.db.rows(this.table);
-    if (!rows) return this.fail(`relation "public.${this.table}" does not exist`, "42P01");
+    if (!this.db.rows(this.table)) {
+      return this.fail(`relation "public.${this.table}" does not exist`, "42P01");
+    }
+    if (this.invalidInput) return this.fail(this.invalidInput.message, this.invalidInput.code);
+    if (this.op === "select") return this.runOn(this.db.tables());
+    // Work on a copy of every table and commit only if the whole request succeeds, so a failed
+    // request (one bad row in a batch, a broken foreign key) changes nothing, like Postgres.
+    const draft = this.db.snapshot();
+    const result = this.runOn(draft);
+    if (!result.error) this.db.commit(draft);
+    return result;
+  }
 
+  private runOn(tables: Map<string, Row[]>): SupabaseResult {
+    const rows = tables.get(this.table) as Row[];
+    const def = TABLES[this.table];
     const now = new Date().toISOString();
-    const pk = PRIMARY_KEY[this.table] ?? "id";
     const matches = () => rows.filter((r) => this.filters.every((f) => f(r)));
 
     if (this.op === "insert" || this.op === "upsert") {
       const inputs = Array.isArray(this.payload) ? this.payload : [this.payload ?? {}];
+      const target = this.conflictColumns ?? def.key;
+      if (this.op === "upsert" && !sameColumns(target, def.key) && !(def.unique ?? []).some((u) => !u.where && sameColumns(u.columns, target))) {
+        return this.fail("there is no unique or exclusion constraint matching the ON CONFLICT specification", "42P10");
+      }
       const written: Row[] = [];
       for (const input of inputs) {
         const row = withDefaults(this.table, input, now);
-        const index = rows.findIndex((r) => r[pk] === row[pk]);
+        const index = this.op === "upsert" ? rows.findIndex((r) => sameKey(r, row, target)) : -1;
         if (index >= 0) {
-          if (this.op === "insert") {
-            return this.fail(`duplicate key value violates unique constraint "${this.table}_pkey"`, "23505");
-          }
-          rows[index] = withGenerated(this.table, { ...rows[index], ...row });
-          written.push(rows[index]);
+          if (this.ignoreDuplicates) continue;
+          const merged = withGenerated(this.table, { ...rows[index], ...structuredClone(input) });
+          const broken = violation(tables, this.table, merged, rows[index]);
+          if (broken) return this.fail(broken.message, broken.code);
+          rows[index] = merged;
+          written.push(merged);
         } else {
+          const broken = violation(tables, this.table, row, null);
+          if (broken) return this.fail(broken.message, broken.code);
           rows.push(row);
           written.push(row);
         }
@@ -223,18 +423,18 @@ class QueryBuilder implements PromiseLike<SupabaseResult> {
     if (this.op === "update") {
       const targets = matches();
       for (const row of targets) {
-        Object.assign(row, this.payload ?? {});
-        withGenerated(this.table, row);
+        const next = withGenerated(this.table, { ...row, ...structuredClone(this.payload ?? {}) });
+        const broken = violation(tables, this.table, next, row);
+        if (broken) return this.fail(broken.message, broken.code);
+        Object.assign(row, next);
       }
       return this.shape(targets);
     }
 
     if (this.op === "delete") {
-      const targets = new Set(matches());
-      const kept = rows.filter((r) => !targets.has(r));
-      rows.length = 0;
-      rows.push(...kept);
-      return this.shape([...targets]);
+      const targets = matches();
+      cascadeDelete(tables, this.table, targets);
+      return this.shape(targets);
     }
 
     return this.shape(matches());
@@ -266,7 +466,7 @@ export class MemorySupabase {
   private readonly store = new Map<string, Row[]>();
 
   constructor() {
-    for (const table of Object.keys(PRIMARY_KEY)) this.store.set(table, []);
+    for (const table of Object.keys(TABLES)) this.store.set(table, []);
   }
 
   from(table: string): QueryBuilder {
@@ -276,6 +476,28 @@ export class MemorySupabase {
   /** @internal The live rows of a table, or undefined when the table doesn't exist. */
   rows(table: string): Row[] | undefined {
     return this.store.get(table);
+  }
+
+  /** @internal Every live table. */
+  tables(): Map<string, Row[]> {
+    return this.store;
+  }
+
+  /** @internal A working copy of every table (row objects copied, values shared) for one request. */
+  snapshot(): Map<string, Row[]> {
+    const copy = new Map<string, Row[]>();
+    for (const [table, rows] of this.store) copy.set(table, rows.map((r) => ({ ...r })));
+    return copy;
+  }
+
+  /** @internal Make a request's working copy the live data. */
+  commit(tables: Map<string, Row[]>): void {
+    for (const [table, rows] of tables) {
+      const live = this.store.get(table);
+      if (!live) continue;
+      live.length = 0;
+      live.push(...rows);
+    }
   }
 
   /** Bulk-load rows (seeding), applying the same defaults and generated columns as an insert. */

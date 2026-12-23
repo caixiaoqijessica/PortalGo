@@ -54,6 +54,12 @@ Firestore, server access only:
 | `shares/{shareId}` | a share link: `ownerUid`, `listId`, `showName`, `createdAt`. **No content**: it points at the owner's copy |
 | `handles/{handle}` | a claimed profile handle: `uid`, `createdAt`. Binding only while that account's `profile.handle` names it |
 
+Trips (decision 0003) live in Supabase Postgres instead, keyed by the same uid, server access only (row-level
+security on, no policies): `trips`, `trip_members`, `trip_sources`, `trip_places`, `place_ratings`,
+`trip_itineraries`. Schema and comments: `supabase/migrations/20261223000000_trips.sql`; access rules:
+`lib/trips/store.ts`. No emails or names are stored there. There is no trips page yet; the tables are in place for
+phase 1.
+
 A copy, not a pointer to the public share document: the share copy expires after 30 days and is visible to
 anyone with the link, so deleting an account must never touch it, and holding someone's link must give no way to
 take their list. Every lookup is keyed by the uid in the verified session, never by anything the browser sends.
@@ -127,9 +133,11 @@ page) and `app/account/profile` (the owner's settings).
   whoever really owns that address.
 - Every wrong-credentials failure shows the same sentence, and "email already in use" does not confirm that an
   account exists.
-- **Delete my account** removes, in this order: the profile handle, share links, saved lists, the account record
-  (with the display name and profile), the email lead, then the sign-in identity (which ends every session on every
-  device). Copies other people already saved from a share link are theirs and stay. If the last step fails the
+- **Delete my account** removes, in this order: the profile handle; the person's trips (the ones they own, with
+  everything in them; their membership and ratings in other people's trips, and their uid on what they added
+  there); share links, saved lists, the account record (with the display name and profile), the email lead, then
+  the sign-in identity (which ends every session on every device). Until the trips migration is applied, there are no
+  trips to delete and that step is skipped; any other trips failure stops the deletion so it can be retried. Copies other people already saved from a share link are theirs and stay. If the last step fails the
   person is still signed in and simply retries. Usage counters are keyed by a one-way hash and expire after 48
   hours, so deleting a lead does not reset anyone's daily quota.
 - Plain sign-out only clears *this browser's* cookies. **Sign out of all devices** (and account deletion) cancels
@@ -212,6 +220,9 @@ in Safari before relying on it.
   work again when they are back on.
 - **A person asks for their data or deletion:** they can do both themselves from `/account`. If they cannot sign in,
   delete the Firebase user in the console, the `shares/*` documents whose `ownerUid` is theirs, the `users/{uid}`
-  document, its `saved_lists/{uid}_*` documents, and the matching `leads` document.
+  document, its `saved_lists/{uid}_*` documents, and the matching `leads` document. In Supabase, run:
+  `delete from trips where owner_uid = '<uid>'; delete from trip_members where uid = '<uid>';` then set `added_by`,
+  `suggested_by` and `created_by` to null where they equal the uid in `trip_sources`, `trip_places` and
+  `trip_itineraries`. The data export (`GET /api/account/export`) includes every trip the person is a member of.
 - **A share link is being abused** (for example spam under an offensive name): delete its `shares/{shareId}`
   document. The link stops working at once; the owner can share again with a new link.

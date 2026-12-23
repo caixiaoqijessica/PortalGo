@@ -136,3 +136,138 @@ test("clear empties every table", async () => {
   const db = fresh(); db.clear();
   assert.deepEqual((await db.from("generation_runs").select("id")).data, []);
 });
+
+// ----- Keys, unique constraints, foreign keys and cascades (the trips tables) -----
+
+const TRIP = "11111111-1111-4111-8111-111111111111";
+const OTHER_TRIP = "22222222-2222-4222-8222-222222222222";
+async function tripDb() {
+  const db = new MemorySupabase();
+  await db.from("trips").insert([
+    { id: TRIP, owner_uid: "alice", name: "Lisbon" },
+    { id: OTHER_TRIP, owner_uid: "bob", name: "Porto" },
+  ]);
+  await db.from("trip_members").insert([
+    { trip_id: TRIP, uid: "alice", role: "owner" },
+    { trip_id: TRIP, uid: "carol", role: "editor" },
+    { trip_id: OTHER_TRIP, uid: "bob", role: "owner" },
+  ]);
+  return db;
+}
+
+test("composite primary key: the same (trip, uid) twice is refused; the same uid on another trip is fine", async () => {
+  const db = await tripDb();
+  assert.equal((await db.from("trip_members").insert({ trip_id: TRIP, uid: "carol", role: "viewer" })).error.code, "23505");
+  assert.equal((await db.from("trip_members").insert({ trip_id: OTHER_TRIP, uid: "carol", role: "viewer" })).error, null);
+});
+
+test("partial unique index: one owner per trip, any number of editors", async () => {
+  const db = await tripDb();
+  const second = await db.from("trip_members").insert({ trip_id: TRIP, uid: "dan", role: "owner" });
+  assert.equal(second.error.code, "23505"); assert.match(second.error.message, /one_owner/);
+  assert.equal((await db.from("trip_members").insert({ trip_id: TRIP, uid: "dan", role: "editor" })).error, null);
+  const promote = await db.from("trip_members").update({ role: "owner" }).eq("trip_id", TRIP).eq("uid", "dan");
+  assert.equal(promote.error.code, "23505", "an update can't make a second owner either");
+  assert.equal((await db.from("trip_members").select("role").eq("uid", "dan").single()).data.role, "editor", "the failed update changed nothing");
+});
+
+test("unique (trip, video): nulls never collide, so places without a Google id can repeat", async () => {
+  const db = await tripDb();
+  await db.from("trip_places").insert({ trip_id: TRIP, name: "A", google_place_id: "g1" });
+  assert.equal((await db.from("trip_places").insert({ trip_id: TRIP, name: "A again", google_place_id: "g1" })).error.code, "23505");
+  assert.equal((await db.from("trip_places").insert({ trip_id: OTHER_TRIP, name: "A", google_place_id: "g1" })).error, null, "another trip may have it");
+  await db.from("trip_places").insert({ trip_id: TRIP, name: "B" });
+  assert.equal((await db.from("trip_places").insert({ trip_id: TRIP, name: "C" })).error, null);
+});
+
+test("foreign keys: a row must point at an existing parent (23503); a composite key must match as a whole", async () => {
+  const db = await tripDb();
+  const orphan = await db.from("trip_sources").insert({ trip_id: "33333333-3333-4333-8333-333333333333", url: "u", video_key: "k", platform: "tiktok" });
+  assert.equal(orphan.error.code, "23503");
+  const place = (await db.from("trip_places").insert({ trip_id: TRIP, name: "A" }).select().single()).data;
+  const wrongTrip = await db.from("place_ratings").insert({ trip_id: OTHER_TRIP, place_id: place.id, uid: "bob", rating: "want" });
+  assert.equal(wrongTrip.error.code, "23503", "a place from another trip can't be rated through this one");
+  const notMember = await db.from("place_ratings").insert({ trip_id: TRIP, place_id: place.id, uid: "bob", rating: "want" });
+  assert.equal(notMember.error.code, "23503", "only members rate");
+  assert.equal((await db.from("place_ratings").insert({ trip_id: TRIP, place_id: place.id, uid: "carol", rating: "want" })).error, null);
+});
+
+test("on delete cascade: deleting a trip deletes everything under it, and nothing of other trips", async () => {
+  const db = await tripDb();
+  const place = (await db.from("trip_places").insert({ trip_id: TRIP, name: "A" }).select().single()).data;
+  await db.from("place_ratings").insert({ trip_id: TRIP, place_id: place.id, uid: "carol", rating: "want" });
+  await db.from("trip_sources").insert([{ trip_id: TRIP, url: "u", video_key: "k", platform: "tiktok" }, { trip_id: OTHER_TRIP, url: "u", video_key: "k", platform: "tiktok" }]);
+  await db.from("trip_itineraries").insert({ trip_id: TRIP, version: 1 });
+  await db.from("trips").delete().eq("id", TRIP);
+  for (const table of ["trip_members", "trip_sources", "trip_places", "place_ratings", "trip_itineraries"]) {
+    const left = (await db.from(table).select("*")).data;
+    assert.ok(left.every((r) => r.trip_id === OTHER_TRIP), `${table} kept only the other trip's rows`);
+  }
+  assert.equal((await db.from("trip_sources").select("*")).data.length, 1);
+});
+
+test("removing a member cascades to their ratings only", async () => {
+  const db = await tripDb();
+  const place = (await db.from("trip_places").insert({ trip_id: TRIP, name: "A" }).select().single()).data;
+  await db.from("place_ratings").insert([{ trip_id: TRIP, place_id: place.id, uid: "carol", rating: "want" }, { trip_id: TRIP, place_id: place.id, uid: "alice", rating: "skip" }]);
+  await db.from("trip_members").delete().eq("trip_id", TRIP).eq("uid", "carol");
+  assert.deepEqual((await db.from("place_ratings").select("uid")).data, [{ uid: "alice" }]);
+});
+
+test("upsert onConflict merges on a unique key; ignoreDuplicates skips existing rows and returns only new ones", async () => {
+  const db = await tripDb();
+  const place = (await db.from("trip_places").insert({ trip_id: TRIP, name: "A" }).select().single()).data;
+  await db.from("place_ratings").upsert({ trip_id: TRIP, place_id: place.id, uid: "carol", rating: "want" }, { onConflict: "place_id,uid" });
+  await db.from("place_ratings").upsert({ trip_id: TRIP, place_id: place.id, uid: "carol", rating: "skip" }, { onConflict: "place_id,uid" });
+  assert.deepEqual((await db.from("place_ratings").select("rating")).data, [{ rating: "skip" }]);
+
+  await db.from("trip_sources").insert({ trip_id: TRIP, url: "u1", video_key: "k1", platform: "tiktok", status: "done" });
+  const res = await db.from("trip_sources").upsert(
+    [{ trip_id: TRIP, url: "u1-again", video_key: "k1", platform: "tiktok" }, { trip_id: TRIP, url: "u2", video_key: "k2", platform: "youtube" }],
+    { onConflict: "trip_id,video_key", ignoreDuplicates: true }
+  ).select();
+  assert.deepEqual(res.data.map((r) => r.video_key), ["k2"], "only the new row comes back");
+  const k1 = (await db.from("trip_sources").select("url,status").eq("video_key", "k1").single()).data;
+  assert.deepEqual(k1, { url: "u1", status: "done" }, "the existing row is untouched");
+});
+
+test("upsert on columns that are no unique key fails like Postgres (42P10)", async () => {
+  const db = await tripDb();
+  const res = await db.from("trip_sources").upsert({ trip_id: TRIP, url: "u", video_key: "k", platform: "tiktok" }, { onConflict: "url" });
+  assert.equal(res.error.code, "42P10");
+});
+
+test("a request is all or nothing: one bad row in a batch stores none of it", async () => {
+  const db = await tripDb();
+  const res = await db.from("trip_sources").insert([
+    { trip_id: TRIP, url: "u1", video_key: "k1", platform: "tiktok" },
+    { trip_id: TRIP, url: "u1", video_key: "k1", platform: "tiktok" },
+  ]);
+  assert.equal(res.error.code, "23505");
+  assert.deepEqual((await db.from("trip_sources").select("*")).data, []);
+});
+
+test("an upsert merges only the columns it sends; defaults are not re-applied to an existing row", async () => {
+  const db = new MemorySupabase();
+  await db.from("itineraries").upsert({ id: "i1", created_at: "2026-01-01T00:00:00.000Z", payload: { a: 1 } });
+  await db.from("itineraries").upsert({ id: "i1", payload: { a: 2 } });
+  assert.equal((await db.from("itineraries").select("created_at").eq("id", "i1").single()).data.created_at, "2026-01-01T00:00:00.000Z");
+});
+
+test("stored rows are copies: changing the object that was inserted changes nothing", async () => {
+  const db = await tripDb();
+  const details = { category: "cafe" };
+  await db.from("trip_places").insert({ trip_id: TRIP, name: "A", details });
+  details.category = "tampered";
+  assert.deepEqual((await db.from("trip_places").select("details").single()).data.details, { category: "cafe" });
+});
+
+test("uuid columns refuse what isn't a uuid (22P02), in filters and in writes, like Postgres", async () => {
+  const db = await tripDb();
+  const filtered = await db.from("trip_members").select("role").eq("trip_id", "not-a-uuid");
+  assert.deepEqual([filtered.data, filtered.error.code], [null, "22P02"]);
+  assert.equal((await db.from("trips").select("id").in("id", [TRIP, "1"])).error.code, "22P02");
+  assert.equal((await db.from("trips").insert({ id: "abc", owner_uid: "x", name: "x" })).error.code, "22P02");
+  assert.equal((await db.from("trip_members").select("role").eq("uid", "not-a-uuid")).error, null, "text columns take any text");
+  assert.equal((await db.from("generation_runs").select("id").eq("id", "r1")).error, null, "older tables keep their test ids");
+});

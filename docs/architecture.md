@@ -50,6 +50,7 @@ degrades the result instead of failing it ([the ladder](observability.md#reliabi
 | Result cache (`result_cache`) and the lists it points to | Firestore | Keyed by canonical video URL; a popular video costs once |
 | Daily product counters (`metric_counters`), email leads (`leads`) | Firestore | Simple increments and one doc per person |
 | Run log (`generation_runs`), feedback, backlog, cost rates, share links | Supabase (Postgres) | Needs SQL: funnels, percentiles, joins |
+| Trips: `trips`, `trip_members`, `trip_sources`, `trip_places`, `place_ratings`, `trip_itineraries` ([decision 0003](decisions/0003-trips-platform.md)) | Supabase (Postgres) | Relational (members, places, votes, later expenses), and group scores and balances are queries. Server-only through the service key, keyed by the Firebase uid from the session; `lib/trips/store.ts` checks membership and role on every call. Tables exist in code; no page uses them yet |
 
 In **demo mode** (`docs/demo.md`) both stores are replaced by in-memory implementations of the same
 interfaces, seeded with synthetic data, so the whole system runs with no accounts. Nothing else changes.
@@ -119,6 +120,24 @@ Not before one of these is true, measured in `generation_runs`:
 
 A cheaper intermediate step exists: keep the single request, but move only the **slow, heavy stage** (video
 download and frame extraction) behind a queue. It captures most of the benefit for a fraction of the change.
+
+### Now planned: bulk import for trips
+
+[Decision 0003](decisions/0003-trips-platform.md) makes the last trigger real: a trip imports up to 30 links at
+once, and 20 videos at 20–60 s each can't fit in one 300 s request. So trip imports get the queue-and-worker
+shape above. Still **not built**:
+
+- **Submit** (`POST /api/trips/:id/sources`) checks the links, the account's allowance and the guardrails,
+  records one `trip_sources` row per new video as `queued`, and answers at once. Recording is built
+  (`addSources` in `lib/trips/store.ts`); queuing the work is not.
+- **The runner:** Vercel Workflow is recommended, with one durable step per video and retries, and Vercel
+  Queues as the fallback. A phase 0 spike must show the current pipeline, including yt-dlp and ffmpeg, running
+  as a step, as it already does inside `/api/generate`.
+- **The job table** is `trip_sources`: status, error code, the `generation_runs` row, places found. The browser
+  polls the trip while imports run, so closing the tab loses nothing.
+- **Concurrency is capped per person and per platform**, so a batch doesn't trip TikTok or Instagram rate limits.
+
+The one-link flow stays a single streaming request.
 
 ## How the pieces map to platform primitives
 

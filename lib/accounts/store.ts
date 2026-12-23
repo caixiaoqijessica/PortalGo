@@ -29,6 +29,8 @@ import { MAX_CLAIM_IDS, MAX_SAVED_LISTS, isShareId } from "./limits";
 import { listRef, listsOf, shareRef, userRef, type ShareDoc, type UserDoc } from "./refs";
 import { deleteShareRecord, getSharedList } from "./shares";
 import { getProfileSettings, releaseHandle } from "./profiles";
+import { deleteAccountTrips, exportAccountTrips } from "../trips/store";
+import type { TripDetail } from "../trips/types";
 import type { ClaimResult, ListMeta, ProfileSettings, SaveResult } from "./types";
 
 export { MAX_CLAIM_IDS, MAX_SAVED_LISTS };
@@ -240,6 +242,8 @@ export type AccountExport = {
   shares: Array<{ shareId: string; listId: string; showName: boolean; onProfile: boolean; createdAt: string | null }>;
   /** The email-lead record kept for this address (source, counts), if any. */
   lead: Record<string, unknown> | null;
+  /** Every trip this person is a member of, with its videos, places and their own ratings. */
+  trips: TripDetail[];
 };
 
 /** Everything we hold about this person, in one JSON document. */
@@ -282,13 +286,15 @@ export async function exportAccountData(
     profile,
     shares,
     lead: identity.email ? await getLeadByEmail(identity.email) : null,
+    trips: await exportAccountTrips(identity.uid),
   };
 }
 
 /**
  * Delete everything we store for the account: the profile handle, every share link, every saved list,
- * the account record (with its display name and profile) and the email lead. What others can open
- * goes first (profile, then links), so none of it outlives a failed attempt.
+ * the account record (with its display name and profile), the email lead, and its trips (the ones it
+ * owns, its place in other people's). What others can open goes first (profile, then links), so
+ * none of it outlives a failed attempt.
  * Idempotent, so a failed attempt can simply be repeated. The caller deletes the sign-in
  * identity AFTER this succeeds: the other order could leave data behind with no way left to ask for
  * its deletion.
@@ -300,6 +306,7 @@ export async function deleteAccountData(
   identity: Pick<AuthIdentity, "uid" | "email">
 ): Promise<void> {
   await releaseHandle(identity.uid);
+  await deleteAccountTrips(identity.uid);
   const ref = userRef(identity.uid);
   const snap = await ref.get();
   const lists = listsOf(snap.data());
