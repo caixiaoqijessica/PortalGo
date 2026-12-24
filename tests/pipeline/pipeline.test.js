@@ -257,3 +257,44 @@ test("keeps Google's place id on each place it finds, so a trip can merge places
   assert.equal(byName["Time Out Market"].details.rating, 4.5);
   assert.equal("googlePlaceId" in byName["Pastéis de Belém"].details, false);
 });
+
+test("server calls use the server Google key; photo links shown to visitors carry only the browser key", async () => {
+  process.env.ZHIPU_API_KEY = "test-key";
+  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY = "browser-key-locked-to-site";
+  process.env.GOOGLE_PLACES_API_KEY = "server-key-secret";
+
+  const keysUsed = { geocode: new Set(), places: new Set() };
+  stubFetch((url, init) => {
+    if (url.includes("youtube.com/oembed")) return json({ title: "Lisbon: Time Out Market", author_name: "creator" });
+    if (url.includes("open.bigmodel.cn")) {
+      return json({ choices: [{ message: { content: JSON.stringify({
+        destination: "Lisbon", country: "Portugal", title: "Lisbon eats", days: [],
+        places: [{ name: "Time Out Market", confidence: 95, whyVisit: "Dozens of Lisbon's best cooks under one roof.", evidence: "Time Out Market", order: 1 }],
+      }) } }] });
+    }
+    if (url.includes("maps.googleapis.com/maps/api/geocode")) {
+      keysUsed.geocode.add(new URL(url).searchParams.get("key"));
+      return json({ status: "OK", results: [{ geometry: { location: { lat: 38.707, lng: -9.146 } } }] });
+    }
+    if (url.includes("places.googleapis.com")) {
+      keysUsed.places.add(init.headers["X-Goog-Api-Key"]);
+      return json({ places: [{ id: "ChIJ-market", displayName: { text: "Time Out Market Lisboa" }, photos: [{ name: "places/ChIJ-market/photos/p1" }] }] });
+    }
+    return new Response(`unexpected ${url}`, { status: 500 });
+  });
+
+  const { result, error } = await run("https://www.youtube.com/shorts/lisbon2");
+
+  assert.equal(error, null, `pipeline should finish: ${error && error.message}`);
+  assert.deepEqual([...keysUsed.geocode], ["server-key-secret"]);
+  assert.deepEqual([...keysUsed.places], ["server-key-secret"]);
+  assert.match(result.places[0].details.photoUrl, /key=browser-key-locked-to-site$/);
+  assert.ok(!JSON.stringify(result).includes("server-key-secret"), "the server key never reaches the result");
+
+  // With no browser key there is no photo link, rather than one carrying the server key.
+  delete process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+  const again = await run("https://www.youtube.com/shorts/lisbon3");
+  assert.equal(again.error, null);
+  assert.equal("photoUrl" in again.result.places[0].details, false);
+  assert.ok(!JSON.stringify(again.result).includes("server-key-secret"));
+});

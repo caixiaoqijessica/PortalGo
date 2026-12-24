@@ -172,7 +172,11 @@ export async function geocodePlaceName(
   const queries = buildGeocodeQueries(name, destination);
   if (queries.length === 0) return null;
 
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
+  // A server call: the server key first. The browser key is usually locked to the site's address,
+  // which Google refuses from a server, so it is only the fallback.
+  const apiKey =
+    process.env.GOOGLE_PLACES_API_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
 
   if (apiKey && !runFlag(GOOGLE_DENIED_FLAG)) {
     for (const query of queries) {

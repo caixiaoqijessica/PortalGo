@@ -66,12 +66,22 @@ type WhyVisitResult = {
   summaryAttribution?: string;
 };
 
+/** The key for Google calls made from the server. Falls back to the browser key. */
 function getPlacesApiKey(): string | null {
   return (
     process.env.GOOGLE_PLACES_API_KEY?.trim() ||
     process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ||
     null
   );
+}
+
+/**
+ * The key put in photo links. Those links are shown in visitors' browsers (and stored with the list),
+ * so they carry the public browser key, which is meant to be seen and is locked to the site's
+ * address. Never the server key: anyone could copy it from a page and spend the quota.
+ */
+function getPhotoApiKey(): string | null {
+  return process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() || null;
 }
 
 export function isGooglePlacesConfigured(): boolean {
@@ -198,7 +208,7 @@ function buildPhotoUrl(photoName: string, apiKey: string): string {
 
 function mapGooglePlaceToDetails(
   place: GooglePlace,
-  apiKey: string,
+  photoKey: string | null,
   fallbackWhyVisit?: string,
   destination?: string,
   placeName?: string
@@ -229,7 +239,7 @@ function mapGooglePlaceToDetails(
     ...(summarySource ? { summarySource } : {}),
     ...(summaryAttribution ? { summaryAttribution } : {}),
     ...(place.websiteUri ? { officialWebsite: place.websiteUri } : {}),
-    ...(photoName ? { photoUrl: buildPhotoUrl(photoName, apiKey) } : {}),
+    ...(photoName && photoKey ? { photoUrl: buildPhotoUrl(photoName, photoKey) } : {}),
     ...(types.length ? { placeTypes: types } : {}),
     ...(typeof place.id === "string" && place.id.trim()
       ? { googlePlaceId: place.id.trim() }
@@ -294,7 +304,7 @@ export async function fetchGooglePlaceDetails(
 
     return mapGooglePlaceToDetails(
       place,
-      apiKey,
+      getPhotoApiKey(),
       fallbackWhyVisit,
       destination,
       name

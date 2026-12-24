@@ -58,13 +58,19 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 
 1. Create a [Google Cloud](https://console.cloud.google.com/) project
 2. Enable **Maps JavaScript API**, **Geocoding API**, and **Places API (New)**
-3. Create a browser-restricted API key (HTTP referrers: `localhost:3000/*`, your Vercel domain `*.vercel.app/*`)
+3. Create two API keys:
+   - **Browser key** (`NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`): restricted to websites (HTTP referrers
+     `localhost:3000/*` and your site, for example `your-project.vercel.app/*`) and to **Maps JavaScript API** and
+     **Places API (New)**. Visitors' browsers see it: it draws the map and is the key in photo links.
+   - **Server key** (`GOOGLE_PLACES_API_KEY`): **not** restricted to websites (Google refuses those from a
+     server), restricted to **Geocoding API** and **Places API (New)** instead. Never shown to visitors.
 4. Add to `.env.local`:
    ```
-   NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_key_here
-   GOOGLE_PLACES_API_KEY=your_key_here
+   NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_browser_key
+   GOOGLE_PLACES_API_KEY=your_server_key
    ```
-   `GOOGLE_PLACES_API_KEY` is optional — server-side Places calls fall back to the public key.
+   Without the server key, server calls use the browser key; if that key is restricted to websites, Google
+   refuses them, geocoding falls back to OpenStreetMap (slower) and places get no photos, hours or ratings.
 5. Restart `npm run dev` and redeploy on Vercel with the same env vars
 
 ## Environment variables
@@ -84,7 +90,7 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `FIREBASE_AUTH_PROXY` | Accounts, build-time, optional: `true` serves Firebase's sign-in helper pages from your own domain (see `docs/accounts.md`) |
 | `ZHIPU_API_KEY` | **Required for real extraction** — GLM parses caption + on-screen text |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Google Maps tiles + geocoding for extracted places |
-| `GOOGLE_PLACES_API_KEY` | Server-side Places API (New) for photos, hours, ratings — falls back to public key |
+| `GOOGLE_PLACES_API_KEY` | Server key for geocoding and Places API (New) (photos, hours, ratings); not restricted to websites, never shown to visitors. Falls back to the public key |
 | `NEXT_PUBLIC_SUPABASE_URL` | Optional: persist place lists for share links |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Optional: Supabase client auth |
 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Google Analytics 4 measurement ID (e.g. `G-ZZVJ9PXLP8`) |

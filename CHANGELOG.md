@@ -143,6 +143,11 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
   (`docs/design/admin-console.md`).
 
 ### Fixed
+- **Google keys on a hosted site.** Geocoding used the browser key, which is normally restricted to the site's
+  address, and Google refuses such keys from a server, so every lookup fell back to OpenStreetMap. It now uses the
+  server key (`GOOGLE_PLACES_API_KEY`) first. Photo links, which visitors' browsers load and lists store, carried
+  the server key; they now carry only the browser key, and a place gets no photo link rather than one with the
+  server key. The README describes the two keys.
 - **The server accepted any video link, not just TikTok, Instagram and YouTube.** The allow-list only ran in
   the browser, so a direct call to `/api/generate` could make the server fetch an arbitrary URL (and start
   yt-dlp on it), and "is this TikTok?" was a substring test, so `http://127.0.0.1/?tiktok.com` counted.
