@@ -92,7 +92,7 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | Any OpenAI-compatible AI service, instead of Zhipu. Set all three; the base URL ends before `/chat/completions` |
 | `AI_VISION_MODEL` | Optional: the model that reads on-screen text (default `AI_MODEL`) |
 | `AI_VISION_MAX_IMAGES` | Optional: most images the AI service takes per request (default 4) |
-| `YOUTUBE_DL_FILENAME` | **On Vercel:** `yt-dlp_linux`. The default downloader needs Python, which Vercel's Node servers don't have. Read when packages are installed, so redeploy without the build cache after changing it |
+| `YOUTUBE_DL_FILENAME` | **On Vercel:** `yt-dlp_linux`. The default downloader needs Python, which Vercel's Node servers don't have. `scripts/vercel-build.js` fetches it on every build, and stops a production build if this is missing |
 | `ZHIPU_API_KEY` | **Required for real extraction** — GLM parses caption + on-screen text |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Google Maps tiles + geocoding for extracted places |
 | `GOOGLE_PLACES_API_KEY` | Server key for geocoding and Places API (New) (photos, hours, ratings); not restricted to websites, never shown to visitors. Falls back to the public key |
