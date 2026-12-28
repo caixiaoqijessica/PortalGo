@@ -133,7 +133,7 @@ async function buildPlaces(
       subProgress: { current: i + 1, total },
     });
 
-    const coords = await timeStage("geocode", () =>
+    let coords = await timeStage("geocode", () =>
       geocodePlaceName(extracted.name, destination)
     );
 
@@ -147,31 +147,29 @@ async function buildPlaces(
       ? { whyVisit: videoWhyVisit }
       : undefined;
 
-    if (coords) {
-      geocodedCount += 1;
-      onProgress?.({
-        step: "enrich",
-        message: `Fetching details for ${extracted.name}…`,
-        progress: 82 + Math.round((10 * (i + 1)) / Math.max(total, 1)),
-        detail: `${i + 1} of ${total}`,
-        subProgress: { current: i + 1, total },
-      });
+    onProgress?.({
+      step: "enrich",
+      message: `Fetching details for ${extracted.name}…`,
+      progress: 82 + Math.round((10 * (i + 1)) / Math.max(total, 1)),
+      detail: `${i + 1} of ${total}`,
+      subProgress: { current: i + 1, total },
+    });
 
-      const googleDetails = await timeStage("enrich", () =>
-        fetchGooglePlaceDetails(
-          extracted.name,
-          coords.lat,
-          coords.lng,
-          destLabel,
-          videoWhyVisit
-        )
-      );
+    // Without a position or a destination, a bare name could match a place anywhere in the world.
+    const near = coords;
+    const found =
+      near || destLabel
+        ? await timeStage("enrich", () =>
+            fetchGooglePlaceDetails(extracted.name, near, destLabel, videoWhyVisit)
+          )
+        : null;
 
-      if (googleDetails) {
-        details = googleDetails;
-        enrichedCount += 1;
-      }
+    if (found) {
+      details = found.details;
+      coords = found.position ?? coords;
+      enrichedCount += 1;
     }
+    if (coords) geocodedCount += 1;
 
     details = await resolveWhyVisit(
       extracted,

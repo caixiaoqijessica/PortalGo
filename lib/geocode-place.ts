@@ -23,7 +23,7 @@ const GOOGLE_DENIED_STATUSES = new Set([
   "OVER_DAILY_LIMIT",
 ]);
 
-/** Build multiple query variants — e.g. "A10 (Ebisu)" → "A10, Ebisu, Tokyo" */
+/** Build multiple query variants — e.g. "A10 (Ebisu)" → "A10, Ebisu, Tokyo". Never guess a country: videos are from anywhere. */
 export function buildGeocodeQueries(
   name: string,
   destination?: string
@@ -38,8 +38,6 @@ export function buildGeocodeQueries(
     const baseName = parenMatch[1].trim();
     const area = parenMatch[2].trim();
     if (destination) {
-      queries.push(`${baseName} bar, ${area}, ${destination}, Japan`);
-      queries.push(`${baseName}, ${area}, ${destination}, Japan`);
       queries.push(`${baseName}, ${area}, ${destination}`);
       queries.push(`${baseName}, ${destination}`);
     } else {
@@ -48,13 +46,20 @@ export function buildGeocodeQueries(
   }
 
   if (destination) {
-    queries.push(`${trimmed}, ${destination}, Japan`);
     queries.push(`${trimmed}, ${destination}`);
   } else {
     queries.push(trimmed);
   }
 
   return [...new Set(queries.filter(Boolean))];
+}
+
+/**
+ * Asked for a venue it doesn't know, Google answers with the city or country it could make out, marked as a partial
+ * match. Its middle is not where the venue is, so that counts as no match.
+ */
+function isOnlyTheArea(result: { partial_match?: boolean; types?: string[] }): boolean {
+  return Boolean(result.partial_match && result.types?.includes("political"));
 }
 
 async function geocodeWithGoogle(
@@ -105,7 +110,9 @@ async function geocodeWithGoogle(
       return null;
     }
 
-    const location = data?.results?.[0]?.geometry?.location;
+    const best = data?.results?.[0];
+    if (!best || isOnlyTheArea(best)) return null;
+    const location = best.geometry?.location;
     if (location?.lat == null || location?.lng == null) return null;
 
     return { lat: location.lat, lng: location.lng };

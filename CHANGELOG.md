@@ -154,6 +154,10 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
   (`docs/design/admin-console.md`).
 
 ### Fixed
+- **Places outside Japan pinned in the middle of Japan.** Every location search ended in ", Japan", and a city or country
+  was accepted as the position of a venue in it. The search no longer guesses a country, an area-only answer counts as
+  no match, and the position now comes from the same Google Places entry as the rating and photo. Saved results from
+  before this are not reused.
 - **Crash on Vercel.** `/api/generate`, trips and account routes answered 500: `firebase-admin/auth` loads `jwks-rsa`, which
   `require`s `jose` 6, an ES module, and Vercel's function runtime refuses that. `jose` is pinned to 5 for `jwks-rsa`
   (`overrides` in `package.json`), and a test loads the server packages under the same restriction.

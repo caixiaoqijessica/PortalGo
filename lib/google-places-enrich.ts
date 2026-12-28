@@ -32,10 +32,13 @@ const DURATION_BY_TYPE: Record<string, number> = {
   shopping_mall: 120,
 };
 
+type LatLng = { lat: number; lng: number };
+
 type LocalizedText = { text?: string; languageCode?: string };
 
 type GooglePlace = {
   id?: string;
+  location?: { latitude?: number; longitude?: number };
   displayName?: { text?: string };
   rating?: number;
   userRatingCount?: number;
@@ -247,13 +250,16 @@ function mapGooglePlaceToDetails(
   };
 }
 
+/**
+ * Look a place up in Google Places. `near` steers the search when the position is roughly known. The position in the
+ * answer belongs to the same place as the details, so prefer it over a geocoded one.
+ */
 export async function fetchGooglePlaceDetails(
   name: string,
-  lat: number,
-  lng: number,
+  near: LatLng | null,
   destination?: string,
   fallbackWhyVisit?: string
-): Promise<PlaceDetails | null> {
+): Promise<{ details: PlaceDetails; position: LatLng | null } | null> {
   const apiKey = getPlacesApiKey();
   if (!apiKey) return null;
   if (runFlag(PLACES_DENIED_FLAG)) return null;
@@ -269,17 +275,14 @@ export async function fetchGooglePlaceDetails(
         "Content-Type": "application/json",
         "X-Goog-Api-Key": apiKey,
         "X-Goog-FieldMask":
-          "places.id,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel,places.editorialSummary,places.generativeSummary,places.reviewSummary,places.reviews,places.photos,places.websiteUri,places.types",
+          "places.id,places.location,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel,places.editorialSummary,places.generativeSummary,places.reviewSummary,places.reviews,places.photos,places.websiteUri,places.types",
       },
       body: JSON.stringify({
         textQuery,
         maxResultCount: 1,
-        locationBias: {
-          circle: {
-            center: { latitude: lat, longitude: lng },
-            radius: 800,
-          },
-        },
+        ...(near
+          ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 800 } } }
+          : {}),
       }),
     }, { timeoutMs: 10_000, retries: 1, backoffMs: 500, stage: "enrich" });
 
@@ -302,13 +305,14 @@ export async function fetchGooglePlaceDetails(
     const place = data.places?.[0];
     if (!place) return null;
 
-    return mapGooglePlaceToDetails(
-      place,
-      getPhotoApiKey(),
-      fallbackWhyVisit,
-      destination,
-      name
-    );
+    const { latitude, longitude } = place.location ?? {};
+    return {
+      details: mapGooglePlaceToDetails(place, getPhotoApiKey(), fallbackWhyVisit, destination, name),
+      position:
+        Number.isFinite(latitude) && Number.isFinite(longitude)
+          ? { lat: latitude as number, lng: longitude as number }
+          : null,
+    };
   } catch (err) {
     recordIssue("enrich", "PLACES_ENRICH_FAILED", err);
     return null;

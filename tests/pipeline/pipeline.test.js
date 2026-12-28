@@ -298,3 +298,49 @@ test("server calls use the server Google key; photo links shown to visitors carr
   assert.equal("photoUrl" in again.result.places[0].details, false);
   assert.ok(!JSON.stringify(again.result).includes("server-key-secret"));
 });
+
+test("a venue outside Japan gets its own position, not the middle of a country", async () => {
+  process.env.ZHIPU_API_KEY = "test-key";
+  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY = "fake-maps-key";
+  process.env.GOOGLE_PLACES_API_KEY = "fake-places-key";
+
+  const asked = [];
+  const searches = [];
+  let placesUp = true;
+  stubFetch((url, init) => {
+    if (url.includes("youtube.com/oembed")) return json({ title: "5 ON 25 at Andaz Singapore", author_name: "creator" });
+    if (url.includes("open.bigmodel.cn")) {
+      return json({ choices: [{ message: { content: JSON.stringify({
+        destination: "Singapore", country: "Singapore", title: "Dinner", days: [],
+        places: [{ name: "5 ON 25", confidence: 90, whyVisit: "Signature roast duck with a skyline view.", evidence: "5 ON 25", order: 1 }],
+      }) } }] });
+    }
+    if (url.includes("maps.googleapis.com/maps/api/geocode")) {
+      asked.push(new URL(url).searchParams.get("address"));
+      // What Google really does with a venue it doesn't know: the country, as a partial match.
+      return json({ status: "OK", results: [{
+        partial_match: true, types: ["country", "political"], geometry: { location: { lat: 1.352083, lng: 103.819836 } },
+      }] });
+    }
+    if (url.includes("nominatim.openstreetmap.org")) return json([]);
+    if (url.includes("places.googleapis.com")) {
+      searches.push(JSON.parse(String(init.body)));
+      return json({ places: placesUp ? [{ id: "ChIJ-5on25", location: { latitude: 1.2994, longitude: 103.8583 }, rating: 4.1 }] : [] });
+    }
+    return new Response(`unexpected ${url}`, { status: 500 });
+  });
+
+  const { record, result, error } = await run("https://www.youtube.com/shorts/sg1");
+  assert.equal(error, null, `pipeline should finish: ${error && error.message}`);
+  assert.deepEqual([result.places[0].lat, result.places[0].lng], [1.2994, 103.8583]);
+  assert.equal(record.places_geocoded, 1);
+  assert.ok(asked.length > 0 && asked.every((a) => !/japan/i.test(a)), `no guessed country: ${asked}`);
+  assert.equal("locationBias" in searches[0], false, "a rejected area must not steer the search");
+
+  // Nobody knows the place: no pin is better than a wrong one.
+  placesUp = false;
+  const unknown = await run("https://www.youtube.com/shorts/sg2");
+  assert.equal(unknown.error, null);
+  assert.equal("lat" in unknown.result.places[0], false);
+  assert.equal(unknown.record.places_geocoded, 0);
+});
