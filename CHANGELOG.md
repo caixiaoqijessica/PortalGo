@@ -6,6 +6,8 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Other AI services.** `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL` point extraction at any OpenAI-compatible service
+  instead of Zhipu (`lib/ai-provider.ts`). `AI_VISION_MODEL` picks the model that reads on-screen text.
 - **Background runner for trip imports** (decision 0003, phase 0; off with the rest of trips). Adding videos to a trip
   now starts a Vercel Workflow run (`workflows/import-trip-videos.ts`) that processes each video as its own durable
   step (`lib/trips/import.ts`) and merges its places into the trip. At most 3 videos at once per person and 2 per

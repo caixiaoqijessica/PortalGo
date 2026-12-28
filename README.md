@@ -89,6 +89,8 @@ For **Google Maps tiles**, geocoding, and place enrichment (photos, hours, ratin
 | `TRIP_VIDEOS_PER_MONTH` | Trips only: videos processed for one account per UTC month; results already saved are free (default 60) |
 | `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Accounts, local testing only: `host:port` of the Firebase Auth Emulator; ignored in production builds |
 | `FIREBASE_AUTH_PROXY` | Accounts, build-time, optional: `true` serves Firebase's sign-in helper pages from your own domain (see `docs/accounts.md`) |
+| `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` | Any OpenAI-compatible AI service, instead of Zhipu. Set all three; the base URL ends before `/chat/completions` |
+| `AI_VISION_MODEL` | Optional: the model that reads on-screen text (default `AI_MODEL`) |
 | `ZHIPU_API_KEY` | **Required for real extraction** — GLM parses caption + on-screen text |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Google Maps tiles + geocoding for extracted places |
 | `GOOGLE_PLACES_API_KEY` | Server key for geocoding and Places API (New) (photos, hours, ratings); not restricted to websites, never shown to visitors. Falls back to the public key |

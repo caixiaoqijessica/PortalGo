@@ -299,7 +299,7 @@ export async function extractPlacesFromVideo(
     throw new PipelineError(
       "LLM_NOT_CONFIGURED",
       "extract",
-      "ZHIPU_API_KEY is not configured."
+      "No AI service is configured."
     );
   }
 

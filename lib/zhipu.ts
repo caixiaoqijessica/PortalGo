@@ -5,20 +5,19 @@ import {
   type StageId,
 } from "./observability/record";
 import { fetchWithTimeout } from "./http";
+import { aiProvider } from "./ai-provider";
 
 /** Per-attempt LLM timeout; one retry covers 429s and transient 5xx. */
 const LLM_TIMEOUT_MS = 45_000;
-
-const ZHIPU_API_URL =
-  "https://open.bigmodel.cn/api/paas/v4/chat/completions";
 
 export type ZhipuMessage = {
   role: "system" | "user" | "assistant";
   content: string;
 };
 
+/** Is an AI service set up? Zhipu, or any other one (see lib/ai-provider.ts). */
 export function isZhipuConfigured(): boolean {
-  return Boolean(process.env.ZHIPU_API_KEY?.trim());
+  return aiProvider() !== null;
 }
 
 function isRateLimitMessage(message: string): boolean {
@@ -35,23 +34,22 @@ export async function zhipuChatCompletion(
   options?: { temperature?: number; jsonMode?: boolean; stage?: StageId }
 ): Promise<string> {
   const stage = options?.stage ?? "extract";
-  const apiKey = process.env.ZHIPU_API_KEY?.trim();
-  if (!apiKey) {
+  const provider = aiProvider();
+  if (!provider) {
     throw new PipelineError(
       "LLM_NOT_CONFIGURED",
       stage,
-      "ZHIPU_API_KEY is not configured. Add it to .env.local and restart the dev server."
+      "No AI service is configured. Set AI_API_KEY, AI_BASE_URL and AI_MODEL together, or ZHIPU_API_KEY."
     );
   }
 
   // The extraction_model experiment swaps the model for extraction calls only; control (and
-  // every other call) keeps ZHIPU_MODEL / glm-4-flash.
+  // every other call) keeps the provider's model.
   const experimentModel =
     stage === "extract"
       ? experimentParam<string>("extraction_model", "model")
       : undefined;
-  const model =
-    experimentModel || process.env.ZHIPU_MODEL?.trim() || "glm-4-flash";
+  const model = experimentModel || provider.model;
 
   const body: Record<string, unknown> = {
     model,
@@ -68,12 +66,12 @@ export async function zhipuChatCompletion(
   let response: Response;
   try {
     response = await fetchWithTimeout(
-      ZHIPU_API_URL,
+      provider.chatUrl,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Bearer ${provider.apiKey}`,
         },
         body: JSON.stringify(body),
       },
@@ -90,12 +88,12 @@ export async function zhipuChatCompletion(
 
   const data = (await response.json().catch(() => ({}))) as {
     choices?: { message?: { content?: string } }[];
-    error?: { message?: string; code?: string };
+    error?: { message?: string; code?: string } | string;
   };
 
   if (!response.ok) {
     const message =
-      data.error?.message || `Zhipu API error (${response.status})`;
+      (typeof data.error === "string" ? data.error : data.error?.message) || `AI API error (${response.status})`;
     const code =
       response.status === 429 || isRateLimitMessage(message)
         ? "LLM_RATE_LIMITED"
@@ -103,12 +101,13 @@ export async function zhipuChatCompletion(
     throw new PipelineError(code, stage, `HTTP ${response.status}: ${message}`);
   }
 
-  const content = data.choices?.[0]?.message?.content;
+  // Some reasoning models put their thinking in the answer; only what follows it is the answer.
+  const content = data.choices?.[0]?.message?.content?.replace(/^\s*<think>[\s\S]*?<\/think>/, "");
   if (!content?.trim()) {
     throw new PipelineError(
       "LLM_REQUEST_FAILED",
       stage,
-      "Zhipu API returned an empty response."
+      "The AI service returned an empty response."
     );
   }
 

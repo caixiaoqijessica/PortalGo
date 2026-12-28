@@ -130,8 +130,8 @@ async function main() {
     console.error(args.error);
     process.exit(2);
   }
-  if (args.live && !process.env.ZHIPU_API_KEY) {
-    console.error("--live needs ZHIPU_API_KEY (and optionally ZHIPU_MODEL to evaluate a different model).");
+  if (args.live && !process.env.ZHIPU_API_KEY && !process.env.AI_API_KEY) {
+    console.error("--live needs ZHIPU_API_KEY (and optionally ZHIPU_MODEL), or AI_API_KEY, AI_BASE_URL and AI_MODEL.");
     process.exit(2);
   }
 

@@ -4,7 +4,7 @@
  *  - offline: the model's answer is replayed from the case file; the network is blocked. This
  *    exercises everything AFTER the model (parsing, the hallucination filter, de-duplication,
  *    confidence cut-off, error handling) and is deterministic, so it runs in CI.
- *  - live: the real model is called (needs ZHIPU_API_KEY). Use it to compare models or prompts on
+ *  - live: the real model is called (needs ZHIPU_API_KEY or the AI_* settings). Use it to compare models or prompts on
  *    the SAME source text before putting a change in front of users. Costs money; never in CI.
  *
  * Input is stored source text, not a live video, so results don't depend on TikTok, Instagram
@@ -36,11 +36,13 @@ function replayContent(c) {
 async function withEnvironment({ stubContent, capture }, fn) {
   const realFetch = global.fetch;
   const realKey = process.env.ZHIPU_API_KEY;
+  const realCustomKey = process.env.AI_API_KEY;
 
   if (stubContent !== undefined) {
     process.env.ZHIPU_API_KEY = "eval-offline";
+    delete process.env.AI_API_KEY;
     global.fetch = async (url) => {
-      if (!String(url).includes("open.bigmodel.cn")) {
+      if (!String(url).includes("/chat/completions")) {
         throw new Error(`golden-set eval must not use the network (tried ${url})`);
       }
       return new Response(
@@ -52,7 +54,7 @@ async function withEnvironment({ stubContent, capture }, fn) {
     // Live: pass through, but remember what the model said so it can be recorded.
     global.fetch = async (url, init) => {
       const response = await realFetch(url, init);
-      if (String(url).includes("open.bigmodel.cn")) {
+      if (String(url).includes("/chat/completions")) {
         try {
           const data = await response.clone().json();
           capture.content = data?.choices?.[0]?.message?.content ?? null;
@@ -70,6 +72,7 @@ async function withEnvironment({ stubContent, capture }, fn) {
     global.fetch = realFetch;
     if (realKey === undefined) delete process.env.ZHIPU_API_KEY;
     else process.env.ZHIPU_API_KEY = realKey;
+    if (realCustomKey !== undefined) process.env.AI_API_KEY = realCustomKey;
   }
 }
 

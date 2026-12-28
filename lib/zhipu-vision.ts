@@ -2,28 +2,10 @@ import { readFile } from "fs/promises";
 import { parseJsonFromModel } from "./zhipu";
 import { countApiCall } from "./observability/record";
 import { fetchWithTimeout } from "./http";
+import { aiProvider } from "./ai-provider";
 
 /** Vision requests carry up to 20 frames, so allow more time than a text completion. */
 const VISION_TIMEOUT_MS = 60_000;
-
-const ZHIPU_API_URL =
-  "https://open.bigmodel.cn/api/paas/v4/chat/completions";
-
-export function getVisionModel(): string {
-  return process.env.ZHIPU_VISION_MODEL?.trim() || "glm-4v";
-}
-
-const VISION_MODEL_FALLBACKS = [
-  "glm-4v",
-  "glm-4.6v",
-  "glm-4.6v-flash",
-  "glm-4v-plus",
-];
-
-function visionModelsToTry(): string[] {
-  const primary = getVisionModel();
-  return [primary, ...VISION_MODEL_FALLBACKS.filter((m) => m !== primary)];
-}
 
 function isRateLimitError(message: string): boolean {
   const lower = message.toLowerCase();
@@ -76,9 +58,9 @@ export async function extractOnScreenTextFromFrames(
   framePaths: string[],
   contextHint?: string
 ): Promise<string> {
-  const apiKey = process.env.ZHIPU_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error("ZHIPU_API_KEY is not configured.");
+  const provider = aiProvider();
+  if (!provider) {
+    throw new Error("No AI service is configured.");
   }
   if (framePaths.length === 0) return "";
 
@@ -100,16 +82,16 @@ export async function extractOnScreenTextFromFrames(
 
   let lastError = "Vision API failed";
 
-  for (const model of visionModelsToTry()) {
+  for (const model of provider.visionModels) {
     try {
       countApiCall("zhipu_vision");
       const response = await fetchWithTimeout(
-        ZHIPU_API_URL,
+        provider.chatUrl,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${apiKey}`,
+            Authorization: `Bearer ${provider.apiKey}`,
           },
           body: JSON.stringify({
             model,
@@ -124,12 +106,12 @@ export async function extractOnScreenTextFromFrames(
 
       const data = (await response.json()) as {
         choices?: { message?: { content?: string } }[];
-        error?: { message?: string };
+        error?: { message?: string } | string;
       };
 
       if (!response.ok) {
         const message =
-          data.error?.message || `Vision API failed (${response.status})`;
+          (typeof data.error === "string" ? data.error : data.error?.message) || `Vision API failed (${response.status})`;
         lastError = message;
         if (isRateLimitError(message)) {
           if (process.env.NODE_ENV === "development") {
@@ -140,7 +122,7 @@ export async function extractOnScreenTextFromFrames(
         throw new Error(message);
       }
 
-      const raw = data.choices?.[0]?.message?.content;
+      const raw = data.choices?.[0]?.message?.content?.replace(/^\s*<think>[\s\S]*?<\/think>/, "");
       if (!raw?.trim()) return "";
 
       try {

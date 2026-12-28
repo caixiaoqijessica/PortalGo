@@ -95,7 +95,7 @@ export async function generateFromVideo(
     throw new PipelineError(
       "LLM_NOT_CONFIGURED",
       "extract",
-      "ZHIPU_API_KEY is missing in production; refusing to serve demo data for a real link"
+      "No AI service is configured in production; refusing to serve demo data for a real link"
     );
   }
 
