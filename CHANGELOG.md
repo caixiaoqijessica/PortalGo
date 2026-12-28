@@ -154,6 +154,9 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
   (`docs/design/admin-console.md`).
 
 ### Fixed
+- **On-screen text on Vercel.** Video downloads failed because the default `yt-dlp` needs Python (set `YOUTUBE_DL_FILENAME`
+  to `yt-dlp_linux` there), and the AI service refused more than 4 images at once. Frames now go in groups of
+  `AI_VISION_MAX_IMAGES`, and a group that fails no longer loses what the others showed.
 - **Places outside Japan pinned in the middle of Japan.** Every location search ended in ", Japan", and a city or country
   was accepted as the position of a venue in it. The search no longer guesses a country, an area-only answer counts as
   no match, and the position now comes from the same Google Places entry as the rating and photo. Saved results from

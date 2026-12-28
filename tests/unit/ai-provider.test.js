@@ -18,7 +18,7 @@ const CUSTOM = { AI_API_KEY: "custom-key", AI_BASE_URL: "https://ai.example/v1/"
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 const realFetch = global.fetch;
 let calls = [];
-function use(env, answer) {
+function setUp(env, answer) {
   for (const k of KEYS) delete process.env[k];
   Object.assign(process.env, env);
   calls = [];
@@ -48,7 +48,10 @@ test("a custom service wins over Zhipu and never gets Zhipu's model names", () =
     chatUrl: "https://ai.example/v1/chat/completions",
     model: "org/chat-model",
     visionModels: ["org/chat-model"],
+    maxImages: 4,
   });
+  assert.equal(aiProvider({ ...CUSTOM, AI_VISION_MAX_IMAGES: "8" }).maxImages, 8);
+  assert.equal(aiProvider({ ...CUSTOM, AI_VISION_MAX_IMAGES: "lots" }).maxImages, 4);
   assert.deepEqual(aiProvider({ ...CUSTOM, AI_VISION_MODEL: "org/sees" }).visionModels, ["org/sees"]);
 });
 
@@ -65,7 +68,7 @@ test("a half-finished or unsafe setup is not configured, even with a Zhipu key",
 });
 
 test("text calls go to the custom service, and a model's thinking is left out", async () => {
-  use(CUSTOM, says('<think>{"no": 1}</think>\n{"places": []}'));
+  setUp(CUSTOM, says('<think>{"no": 1}</think>\n{"places": []}'));
   assert.equal(isZhipuConfigured(), true);
   assert.equal((await zhipuChatCompletion([{ role: "user", content: "hi" }])).trim(), '{"places": []}');
   assert.deepEqual([calls[0].url, calls[0].auth, calls[0].body.model], [
@@ -74,12 +77,12 @@ test("text calls go to the custom service, and a model's thinking is left out", 
 });
 
 test("an error given as plain text is reported", async () => {
-  use(CUSTOM, { status: 401, body: { error: "missing bearer token" } });
+  setUp(CUSTOM, { status: 401, body: { error: "missing bearer token" } });
   await assert.rejects(zhipuChatCompletion([{ role: "user", content: "hi" }]), /HTTP 401: missing bearer token/);
 });
 
 test("video frames go to the custom vision model only", async () => {
-  use({ ...CUSTOM, AI_VISION_MODEL: "org/sees" }, says('{"lines": ["Cafe A"]}'));
+  setUp({ ...CUSTOM, AI_VISION_MODEL: "org/sees" }, says('{"lines": ["Cafe A"]}'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "portalgo-ai-"));
   try {
     fs.writeFileSync(path.join(dir, "f.jpg"), "x");
@@ -88,4 +91,32 @@ test("video frames go to the custom vision model only", async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   assert.deepEqual(calls.map((c) => [c.url, c.body.model]), [["https://ai.example/v1/chat/completions", "org/sees"]]);
+});
+
+test("frames go in groups the service accepts; one failed group keeps the others' names", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "portalgo-ai-"));
+  const frames = Array.from({ length: 10 }, (_, i) => path.join(dir, `f${i}.jpg`));
+  frames.forEach((f, i) => fs.writeFileSync(f, `frame-${i}`));
+  const reply = (failing) => async (_url, init) => {
+    const images = JSON.parse(init.body).messages[0].content.filter((c) => c.type === "image_url");
+    calls.push(images.length);
+    const first = Buffer.from(images[0].image_url.url.split(",")[1], "base64").toString();
+    if (failing.includes(first)) return new Response(JSON.stringify({ error: { message: "bad image" } }), { status: 400 });
+    return new Response(JSON.stringify(says(JSON.stringify({ lines: [`Cafe ${first}`, "Same Sign"] })).body), { status: 200 });
+  };
+  try {
+    setUp(CUSTOM, says(""));
+    global.fetch = reply([]);
+    assert.equal(await extractOnScreenTextFromFrames(frames), "Cafe frame-0\nSame Sign\nCafe frame-4\nCafe frame-8");
+    assert.deepEqual(calls.sort(), [2, 4, 4]); // sent together, so in any order
+
+    global.fetch = reply(["frame-4"]);
+    assert.equal(await extractOnScreenTextFromFrames(frames), "Cafe frame-0\nSame Sign\nCafe frame-8");
+
+    global.fetch = reply(["frame-0", "frame-4", "frame-8"]);
+    await assert.rejects(extractOnScreenTextFromFrames(frames), /bad image/);
+    assert.equal(await extractOnScreenTextFromFrames([]), "");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

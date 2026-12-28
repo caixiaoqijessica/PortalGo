@@ -1,8 +1,11 @@
 import { readFile } from "fs/promises";
 import { parseJsonFromModel } from "./zhipu";
-import { countApiCall } from "./observability/record";
+import { countApiCall, recordIssue } from "./observability/record";
 import { fetchWithTimeout } from "./http";
-import { aiProvider } from "./ai-provider";
+import { aiProvider, type AiProvider } from "./ai-provider";
+
+/** Requests sent at the same time when a video needs several. */
+const PARALLEL_REQUESTS = 3;
 
 /** Vision requests carry up to 20 frames, so allow more time than a text completion. */
 const VISION_TIMEOUT_MS = 60_000;
@@ -62,8 +65,37 @@ export async function extractOnScreenTextFromFrames(
   if (!provider) {
     throw new Error("No AI service is configured.");
   }
-  if (framePaths.length === 0) return "";
 
+  const batches: string[][] = [];
+  for (let i = 0; i < framePaths.length; i += provider.maxImages) {
+    batches.push(framePaths.slice(i, i + provider.maxImages));
+  }
+
+  const texts: string[] = [];
+  const failures: unknown[] = [];
+  for (let i = 0; i < batches.length; i += PARALLEL_REQUESTS) {
+    const settled = await Promise.allSettled(
+      batches.slice(i, i + PARALLEL_REQUESTS).map((batch) => readFrames(provider, batch, contextHint))
+    );
+    for (const result of settled) {
+      if (result.status === "fulfilled") texts.push(result.value);
+      else failures.push(result.reason);
+    }
+    // Everything refused so far: the rest would be too.
+    if (texts.length === 0 && failures.length > 0) throw failures[0];
+  }
+  // Part of the video could not be read: keep what the rest showed.
+  if (failures.length > 0) recordIssue("vision", "VISION_FAILED", failures[0]);
+
+  return dedupeLines(texts.join("\n").split("\n")).join("\n");
+}
+
+/** One request: the text shown in these frames, one name per line. */
+async function readFrames(
+  provider: AiProvider,
+  framePaths: string[],
+  contextHint?: string
+): Promise<string> {
   const content: VisionContentPart[] = [
     {
       type: "text",
