@@ -121,25 +121,24 @@ Not before one of these is true, measured in `generation_runs`:
 A cheaper intermediate step exists: keep the single request, but move only the **slow, heavy stage** (video
 download and frame extraction) behind a queue. It captures most of the benefit for a fraction of the change.
 
-### Now planned: bulk import for trips
+### Built for trips: bulk import
 
 [Decision 0003](decisions/0003-trips-platform.md) makes the last trigger real: a trip imports up to 30 links at
-once, and 20 videos at 20–60 s each can't fit in one 300 s request. So trip imports get the queue-and-worker
-shape above. Still **not built**:
+once, and 20 videos at 20–60 s each can't fit in one 300 s request. So trip imports use the queue-and-worker
+shape above, on Vercel Workflow. It is built but has **not yet run on Vercel with real videos**:
 
-- **Submit** (`POST /api/trips/:id/sources`) checks the links, the account's allowance and the guardrails,
-  records one `trip_sources` row per new video as `queued`, and answers at once. The route and the recording
-  are built, with an hourly brake per account; the allowance, the guardrail checks and queuing the work arrive
-  with the runner.
-- **Saving a finished video** is built: `savePlacesFromSource` in `lib/trips/store.ts` merges its places into the
+- **Submit** (`POST /api/trips/:id/sources`) checks the links and an hourly brake per account,
+  records one `trip_sources` row per new video as `queued`, starts a run and answers at once.
+- **Saving a finished video:** `savePlacesFromSource` in `lib/trips/store.ts` merges its places into the
   trip (`lib/trips/merge.ts`: same Google place id, or close by with matching names) and marks the video done. It
   is safe to repeat, and safe when several videos of one trip finish at once.
-- **The runner:** Vercel Workflow is recommended, with one durable step per video and retries, and Vercel
-  Queues as the fallback. A phase 0 spike must show the current pipeline, including yt-dlp and ffmpeg, running
-  as a step, as it already does inside `/api/generate`.
+- **The runner:** `workflows/import-trip-videos.ts`, one Vercel Workflow run per batch and one durable step per
+  video (`lib/trips/import.ts`). Each video checks the kill switch, the cache, the monthly allowance and the daily
+  budget when its turn comes. Still to show on a preview: yt-dlp and ffmpeg running inside a step, as they do inside
+  `/api/generate`. Vercel Queues is the fallback.
 - **The job table** is `trip_sources`: status, error code, the `generation_runs` row, places found. The browser
   polls the trip while imports run, so closing the tab loses nothing.
-- **Concurrency is capped per person and per platform**, so a batch doesn't trip TikTok or Instagram rate limits.
+- **Concurrency is capped at 3 per person and 2 per platform** with the SDK's (experimental) lock, so a batch doesn't trip TikTok or Instagram rate limits.
 
 The one-link flow stays a single streaming request.
 

@@ -6,6 +6,15 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Background runner for trip imports** (decision 0003, phase 0; off with the rest of trips). Adding videos to a trip
+  now starts a Vercel Workflow run (`workflows/import-trip-videos.ts`) that processes each video as its own durable
+  step (`lib/trips/import.ts`) and merges its places into the trip. At most 3 videos at once per person and 2 per
+  platform. Each video checks the kill switch (a pause waits, up to 2 hours), the result cache, a monthly allowance
+  per account (`TRIP_VIDEOS_PER_MONTH`, default 60, a placeholder until the cost per video is known) and the shared
+  daily budget. Failures that aren't the video's fault are refunded and retried after 1 and 5 minutes; the rest are
+  recorded on the video. Adding a failed link again retries it, as does one stuck for a day (`retried` in the
+  answer). Runs are logged with goal `trip_import` and no subject, so a batch doesn't look like repeat use. New code
+  `TRIP_ALLOWANCE_REACHED`. Not yet tried on Vercel with real videos. New dependency: `workflow`.
 - **Trips API** (decision 0003, phase 1 begins; off by default: `NEXT_PUBLIC_TRIPS_ENABLED`, which also needs
   accounts on and the Supabase service key). `GET`/`POST /api/trips` list and start trips; `GET`/`PATCH`/`DELETE
   /api/trips/:id` open, change and delete one; `POST /api/trips/:id/sources` adds a batch of up to 30 video links
@@ -143,6 +152,12 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
   (`docs/design/admin-console.md`).
 
 ### Fixed
+- **Crash on Vercel.** `/api/generate`, trips and account routes answered 500: `firebase-admin/auth` loads `jwks-rsa`, which
+  `require`s `jose` 6, an ES module, and Vercel's function runtime refuses that. `jose` is pinned to 5 for `jwks-rsa`
+  (`overrides` in `package.json`), and a test loads the server packages under the same restriction.
+- Two videos of a trip saving the same place in the same millisecond could lose one of the updates, and several videos
+  finishing together could give up saving. Each change now gets a strictly later timestamp, with short random waits.
+- Videos processed at the same moment on one server could share a temporary folder and delete each other's files.
 - **Google keys on a hosted site.** Geocoding used the browser key, which is normally restricted to the site's
   address, and Google refuses such keys from a server, so every lookup fell back to OpenStreetMap. It now uses the
   server key (`GOOGLE_PLACES_API_KEY`) first. Photo links, which visitors' browsers load and lists store, carried

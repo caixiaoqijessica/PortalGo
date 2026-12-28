@@ -38,7 +38,17 @@ const cookieStore = {
 const db = new FakeDb();
 const auth = new FakeAuth();
 const afterTasks = [];
-installMocks({ db, auth, cookieStore, afterTasks, supabase: { module: { createClient: () => client } } });
+/** Background runs the routes started; `startFails` makes starting one throw. */
+const runs = [];
+let startFails = false;
+const workflow = {
+  start: async (fn, args) => {
+    if (startFails) throw new Error("queue at 10.0.0.5 is down");
+    runs.push({ name: fn.name, job: args[0] });
+    return { runId: "run" };
+  },
+};
+installMocks({ db, auth, cookieStore, afterTasks, workflow, supabase: { module: { createClient: () => client } } });
 
 const route = (p) => require(path.join(out, "app/api", p, "route.js"));
 const tripsRoute = route("trips");
@@ -51,6 +61,7 @@ const rules = require(path.join(out, "lib/trips/rules.js"));
 
 beforeEach(() => {
   mem.clear(); broken.clear(); db.docs.clear(); jar.clear();
+  runs.length = 0; startFails = false;
   db.failTransactions = false; db.failGets = false;
   auth.deleted.clear(); auth.revokedAtSeq.clear();
   setFakeFirebaseEnv();
@@ -377,4 +388,54 @@ test("database failures answer 503 with no detail", async () => {
   } finally {
     console.error = quiet;
   }
+});
+
+// ---------------------------------------------------------------- starting the background runner
+
+test("adding videos starts one background run with just the new videos and no uid, email or link", async () => {
+  const trip = await aliceTrip();
+  await addVideos(trip.id, { links: [tiktok(1), "https://youtu.be/abc"] });
+  await addVideos(trip.id, { links: [tiktok(1), tiktok(2)] });
+  await addVideos(trip.id, { links: [tiktok(1)] });
+  assert.equal(runs.length, 2, "nothing new, nothing started");
+  assert.equal(runs[0].name, "importTripVideos");
+  assert.deepEqual(runs[0].job.sources.map((s) => s.platform), ["tiktok", "youtube"]);
+  assert.equal(runs[1].job.sources.length, 1);
+  assert.doesNotMatch(JSON.stringify(runs), /alice|http/);
+});
+
+test("adding a failed video again retries it", async () => {
+  const trip = await aliceTrip();
+  const [source] = (await (await addVideos(trip.id, { links: [tiktok(1)] })).json()).added;
+  await store.setImportStatus(trip.id, source.id, { status: "failed", errorCode: "LLM_REQUEST_FAILED" });
+  const again = await (await addVideos(trip.id, { links: [tiktok(1)] })).json();
+  assert.deepEqual([again.added.length, again.retried.map((s) => [s.id, s.status, s.errorCode])], [0, [[source.id, "queued", null]]]);
+  assert.deepEqual(runs[1].job.sources, [{ id: source.id, platform: "tiktok" }]);
+});
+
+test("if the run can't be started the videos are marked failed, so adding them again retries", async () => {
+  const trip = await aliceTrip();
+  startFails = true;
+  const quiet = console.error;
+  console.error = () => {};
+  let res;
+  try {
+    res = await addVideos(trip.id, { links: [tiktok(1)] });
+  } finally {
+    console.error = quiet;
+  }
+  assert.equal(res.status, 503);
+  assert.doesNotMatch(await res.text(), /10\.0\.0\.5/);
+  assert.deepEqual((await rows("trip_sources")).map((r) => [r.status, r.error_code]), [["failed", "INTERNAL_ERROR"]]);
+  startFails = false;
+  assert.equal((await (await addVideos(trip.id, { links: [tiktok(1)] })).json()).retried.length, 1);
+});
+
+test("viewers and strangers start nothing", async () => {
+  const trip = await aliceTrip();
+  await signInAs(BOB);
+  assert.equal((await addVideos(trip.id, { links: [tiktok(1)] })).status, 404);
+  await mem.from("trip_members").insert({ trip_id: trip.id, uid: "bob", role: "viewer" });
+  assert.equal((await addVideos(trip.id, { links: [tiktok(1)] })).status, 403);
+  assert.equal(runs.length, 0);
 });

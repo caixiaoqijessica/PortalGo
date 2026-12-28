@@ -147,28 +147,59 @@ export async function reserveRun(
     };
   }
 
-  const keys = rules.map((r) => r.spec.key);
+  return { ok: true, reservation: reservationOf(store, rules.map((r) => r.spec.key)) };
+}
+
+function reservationOf(store: CounterStore, keys: string[]): Reservation {
   let released = false;
   return {
-    ok: true,
-    reservation: {
-      async release() {
-        if (released) return;
-        released = true;
-        try {
-          await store.release(keys);
-        } catch (err) {
-          // A failed refund must never break the response; the counter just stays one high.
-          console.error(
-            JSON.stringify({
-              event: "quota_release_failed",
-              message: err instanceof Error ? err.message : String(err),
-            })
-          );
-        }
-      },
+    async release() {
+      if (released) return;
+      released = true;
+      try {
+        await store.release(keys);
+      } catch (err) {
+        // A failed refund must never break the response; the counter just stays one high.
+        console.error(
+          JSON.stringify({
+            event: "quota_release_failed",
+            message: err instanceof Error ? err.message : String(err),
+          })
+        );
+      }
     },
   };
+}
+
+/**
+ * Take a slot for one video of a trip: the person's monthly allowance and the app's daily budget
+ * (shared with /api/generate). The per-email and per-IP limits don't apply: they are sized for one
+ * list at a time, and a trip adds many videos at once. Throws if the store fails, like reserveRun.
+ */
+export async function reserveTripVideo(
+  store: CounterStore,
+  cfg: Pick<GuardrailConfig, "dailyRunBudget">,
+  who: { person: string; monthlyLimit: number },
+  now: Date = new Date()
+): Promise<
+  { ok: true; reservation: Reservation } | { ok: false; code: "TRIP_ALLOWANCE_REACHED" | "CAPACITY_REACHED" }
+> {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const month: CounterSpec = {
+    key: `tripv_${dayKey(now).slice(0, 6)}_${who.person}`,
+    limit: who.monthlyLimit,
+    expiresAt: new Date(now.getTime() + 32 * DAY_MS),
+  };
+  const day: CounterSpec = {
+    key: globalDayKey(now),
+    limit: cfg.dailyRunBudget,
+    expiresAt: new Date(now.getTime() + 2 * DAY_MS),
+  };
+  const outcome = await store.reserve([month, day]);
+  if (!outcome.ok) {
+    return { ok: false, code: outcome.key === month.key ? "TRIP_ALLOWANCE_REACHED" : "CAPACITY_REACHED" };
+  }
+  return { ok: true, reservation: reservationOf(store, [month.key, day.key]) };
 }
 
 /** Runs started so far today across the whole app (for the admin console). */

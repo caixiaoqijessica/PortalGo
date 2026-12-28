@@ -63,7 +63,11 @@ Checked in this order, before any paid work starts. Cache hits and demo links by
 | 3a | Per-IP rate limit | `RATE_LIMITED` | 429 | 30 / hour |
 | 3b | Per-user daily quota (by email) | `DAILY_QUOTA_EXCEEDED` | 429 | 10 / day |
 | 3b′ | Anonymous visitor quota (email-after-result experiment only; ids are easy to rotate) | `DAILY_QUOTA_EXCEEDED` | 429 | 3 / day |
-| 3c | Global daily budget (cost ceiling) | `CAPACITY_REACHED` | 503 | 300 / day |
+| 3c | Global daily budget (cost ceiling), shared with trip imports | `CAPACITY_REACHED` | 503 | 300 / day |
+
+Trip imports run in the background (`lib/trips/import.ts`) with 1, 2, 3c and a monthly allowance per account
+(`TRIP_ALLOWANCE_REACHED`, default 60 videos, `TRIP_VIDEOS_PER_MONTH`) instead of 3a and 3b. A refusal is recorded on
+the video. Their runs have `goal` = `trip_import` and no subject hash, so they count for cost but not for repeat use.
 
 The defaults are **starting points, not numbers from usage data**. Tune them from query 8 in
 `metrics.sql` once there is traffic. Limits reset at UTC boundaries; refusals carry `Retry-After`.
@@ -200,6 +204,7 @@ only recorded.
 | `CAPACITY_REACHED` | reject | Daily budget hit; raise it or investigate why |
 | `DAILY_QUOTA_EXCEEDED` | reject | One user hit their daily limit |
 | `RATE_LIMITED` | reject | One IP hit its hourly limit |
+| `TRIP_ALLOWANCE_REACHED` | reject | One account used its trip videos for the month |
 | `DEADLINE_EXCEEDED` | degrading | Run hit its soft deadline; check slow stages in `stage_ms` |
 | `LEAD_STORE_FAILED` | degrading | Usage counter on `leads` couldn't be updated |
 | `LIST_SAVE_FAILED` | degrading | A signed-in person's finished list couldn't be saved to their account (the list was still delivered; the page offers Save). A full account (100 lists) is not recorded as a fault |

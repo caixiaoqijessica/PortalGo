@@ -283,9 +283,9 @@ const T0 = new Date("2026-12-02T10:30:00Z");
     t.addIssue({ stage: "finalize", code: "PERSIST_FAILED" });
     assert.equal(t.finish().issues.length, 2);
   });
-  await test("taxonomy: 4 reject codes; only the two input-blaming codes keep a quota slot", () => {
+  await test("taxonomy: 5 reject codes; only the two input-blaming codes keep a quota slot", () => {
     const reject = Object.keys(ERROR_CODES).filter((c) => ERROR_CODES[c].severity === "reject").sort();
-    assert.deepEqual(reject, ["CAPACITY_REACHED", "DAILY_QUOTA_EXCEEDED", "GENERATION_PAUSED", "RATE_LIMITED"]);
+    assert.deepEqual(reject, ["CAPACITY_REACHED", "DAILY_QUOTA_EXCEEDED", "GENERATION_PAUSED", "RATE_LIMITED", "TRIP_ALLOWANCE_REACHED"]);
     const input = Object.keys(ERROR_CODES).filter((c) => describeCode(c).blamesInput).sort();
     assert.deepEqual(input, ["INSUFFICIENT_SOURCE_TEXT", "NO_PLACES_FOUND"]);
   });

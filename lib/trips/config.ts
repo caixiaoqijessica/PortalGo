@@ -23,6 +23,18 @@ export function tripsEnabled(env: Env = process.env): boolean {
  * scripts, far above what a person planning a trip does.
  */
 export function tripWritesPerHour(env: Env = process.env): number {
-  const n = Number(env.TRIPS_WRITES_PER_HOUR);
-  return Number.isInteger(n) && n >= 1 ? n : 60;
+  return positiveInt(env.TRIPS_WRITES_PER_HOUR, 60);
+}
+
+/**
+ * Trip videos processed for one account per UTC month; saved results don't count. A placeholder
+ * until the cost per video is measured (decision 0003).
+ */
+export function tripVideosPerMonth(env: Env = process.env): number {
+  return positiveInt(env.TRIP_VIDEOS_PER_MONTH, 60);
+}
+
+function positiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 ? n : fallback;
 }

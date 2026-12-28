@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withWorkflow } from "workflow/next";
 
 /**
  * OPTIONAL: serve Firebase's sign-in helper pages from our own domain.
@@ -26,4 +27,5 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Compiles the background runner (workflows/).
+export default withWorkflow(nextConfig);

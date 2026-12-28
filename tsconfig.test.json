@@ -11,7 +11,12 @@
     "rootDir": ".",
     "outDir": ".test-build",
     // No "baseUrl" (removed in TS 7): paths starting with "./" are relative to this file.
-    "paths": { "@/*": ["./*"] },
+    // The Workflow SDK's types are only found through its "exports", which TS 5's default ignores here.
+    "paths": {
+      "@/*": ["./*"],
+      "workflow": ["./node_modules/workflow/dist/index.d.ts"],
+      "workflow/api": ["./node_modules/workflow/dist/api.d.ts"]
+    },
     "types": ["node"]
   },
   "include": [

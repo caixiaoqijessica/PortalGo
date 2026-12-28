@@ -9,7 +9,7 @@
  * and a route answers 503.
  *
  * Adding videos only records them as queued. Processing them is the background runner's job
- * (decision 0003, phase 0 spike); it hands each video's places to `savePlacesFromSource`.
+ * (workflows/import-trip-videos.ts); it hands each video's places to `savePlacesFromSource`.
  */
 import { randomUUID } from "node:crypto";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
@@ -340,6 +340,8 @@ export type AddSourcesOutcome =
       ok: true;
       /** Newly added, queued for processing. */
       added: TripSource[];
+      /** Already on the trip, but failed or stalled: queued again. */
+      retried: TripSource[];
       /** Links to videos the trip already has. */
       alreadyAdded: string[];
       /** Links repeated within this batch. */
@@ -349,9 +351,13 @@ export type AddSourcesOutcome =
     }
   | Refusal;
 
+/** An import still unfinished after this long has lost its runner; adding the link again restarts it. */
+export const STALLED_AFTER_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Add a batch of video links to a trip. Each video is added once per trip however it was pasted,
- * even when two batches race (the database's unique key decides). Owners and editors.
+ * even when two batches race (the database's unique key decides). Adding a video whose import failed
+ * queues it again. Owners and editors.
  */
 export async function addSources(
   uid: string,
@@ -365,11 +371,14 @@ export async function addSources(
   if (!checked.ok) return refuse(checked.code, checked.message);
 
   const client = db();
-  const existing = await client.from("trip_sources").select("video_key").eq("trip_id", tripId);
+  const existing = await client
+    .from("trip_sources")
+    .select("id, video_key, status, updated_at")
+    .eq("trip_id", tripId);
   if (existing.error) failed("sources_existing", existing.error);
-  const have = new Set(((existing.data ?? []) as Array<{ video_key: string }>).map((r) => r.video_key));
+  type Existing = Pick<SourceRow, "id" | "video_key" | "status"> & { updated_at: string };
+  const have = new Map(((existing.data ?? []) as Existing[]).map((r) => [r.video_key, r]));
   const fresh = checked.links.filter((link) => !have.has(link.videoKey));
-  const alreadyAdded = checked.links.filter((link) => have.has(link.videoKey)).map((link) => link.url);
 
   if (have.size + fresh.length > MAX_SOURCES_PER_TRIP) {
     const room = Math.max(0, MAX_SOURCES_PER_TRIP - have.size);
@@ -379,6 +388,17 @@ export async function addSources(
         ? `This trip already has ${MAX_SOURCES_PER_TRIP} videos, the most a trip can hold.`
         : `This trip can take ${room} more video${room === 1 ? "" : "s"}. Add fewer links.`
     );
+  }
+
+  const retried: TripSource[] = [];
+  const alreadyAdded: string[] = [];
+  for (const link of checked.links) {
+    const row = have.get(link.videoKey);
+    if (!row) continue;
+    const stalled = row.status !== "done" && now.getTime() - Date.parse(row.updated_at) > STALLED_AFTER_MS;
+    const again = row.status === "failed" || stalled ? await requeue(tripId, row, now) : null;
+    if (again) retried.push(again);
+    else alreadyAdded.push(link.url);
   }
 
   let added: TripSource[] = [];
@@ -405,9 +425,76 @@ export async function addSources(
     // A video another batch added meanwhile was skipped by the database: report it as already there.
     const addedKeys = new Set(((inserted.data ?? []) as SourceRow[]).map((r) => r.video_key));
     for (const link of fresh) if (!addedKeys.has(link.videoKey)) alreadyAdded.push(link.url);
-    if (added.length > 0) await touch(tripId, now);
   }
-  return { ok: true, added, alreadyAdded, repeated: checked.repeated, invalid: checked.invalid };
+  if (added.length + retried.length > 0) await touch(tripId, now);
+  return { ok: true, added, retried, alreadyAdded, repeated: checked.repeated, invalid: checked.invalid };
+}
+
+/** Queue a video again, unless another request just did (the row is no longer as it was read). */
+async function requeue(
+  tripId: string,
+  row: { id: string; status: string; updated_at: string },
+  now: Date
+): Promise<TripSource | null> {
+  const { data, error } = await db()
+    .from("trip_sources")
+    .update({ status: "queued", error_code: null, updated_at: now.toISOString() })
+    .eq("id", row.id)
+    .eq("trip_id", tripId)
+    .eq("status", row.status)
+    .eq("updated_at", row.updated_at)
+    .select();
+  if (error) failed("sources_requeue", error);
+  const updated = (data ?? []) as SourceRow[];
+  return updated.length > 0 ? toSource(updated[0]) : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Importing videos (for the background runner, which acts for nobody: no route may call these with
+// ids from a request)
+
+/** A video waiting to be imported, or null when it (or its trip) was deleted. */
+export async function loadImport(
+  tripId: string,
+  sourceId: string
+): Promise<Pick<TripSource, "url" | "platform" | "status"> | null> {
+  if (!UUID.test(tripId) || !UUID.test(sourceId)) return null;
+  const { data, error } = await db()
+    .from("trip_sources")
+    .select("url, platform, status")
+    .eq("id", sourceId)
+    .eq("trip_id", tripId)
+    .maybeSingle();
+  if (error) failed("import_load", error);
+  return (data as Pick<TripSource, "url" | "platform" | "status"> | null) ?? null;
+}
+
+export type ImportStatus =
+  | { status: "queued" }
+  | { status: "processing"; runId: string }
+  | { status: "failed"; errorCode: string };
+
+/** Record where a video's import stands. False when it is already finished, or was deleted. */
+export async function setImportStatus(
+  tripId: string,
+  sourceId: string,
+  next: ImportStatus,
+  now: Date = new Date()
+): Promise<boolean> {
+  const { data, error } = await db()
+    .from("trip_sources")
+    .update({
+      status: next.status,
+      error_code: next.status === "failed" ? next.errorCode : null,
+      updated_at: now.toISOString(),
+      ...(next.status === "processing" ? { run_id: next.runId } : {}),
+    })
+    .eq("id", sourceId)
+    .eq("trip_id", tripId)
+    .in("status", ["queued", "processing"])
+    .select("id");
+  if (error) failed("import_status", error);
+  return (data ?? []).length > 0;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -416,7 +503,14 @@ export async function addSources(
 type MergeRow = PlaceRow & { updated_at: string };
 
 /** Fresh reads before giving up when other videos of the trip keep finishing at the same moment. */
-const MERGE_ATTEMPTS = 4;
+const MERGE_ATTEMPTS = 10;
+/**
+ * Wait a random moment before reading again, longer each time. Videos of one trip often name the
+ * same places, and without this they keep overtaking each other. Giving up is expensive: the whole
+ * video would be processed again.
+ */
+const mergeBackoff = (attempt: number) =>
+  new Promise((resolve) => setTimeout(resolve, Math.random() * 40 * attempt));
 
 function toMergeState(row: MergeRow): TripPlaceState {
   return {
@@ -453,6 +547,11 @@ export type SavePlacesOutcome =
     }
   | Refusal;
 
+/** A row's next `updated_at`: always later than the one read, even when two writes share a millisecond. */
+function nextVersion(read: string, now: Date): string {
+  return new Date(Math.max(now.getTime(), Date.parse(read) + 1)).toISOString();
+}
+
 /**
  * Merge the places one video found into its trip (lib/trips/merge.ts) and mark the video done.
  *
@@ -480,6 +579,7 @@ export async function savePlacesFromSource(
 
   const at = now.toISOString();
   for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
+    if (attempt > 0) await mergeBackoff(attempt);
     const rows = await client
       .from("trip_places")
       .select("id, name, google_place_id, lat, lng, details, source_ids, updated_at")
@@ -493,7 +593,7 @@ export async function savePlacesFromSource(
     for (const { id, values } of plan.updates) {
       const res = await client
         .from("trip_places")
-        .update({ ...placeColumns(values), updated_at: at })
+        .update({ ...placeColumns(values), updated_at: nextVersion(version.get(id) as string, now) })
         .eq("id", id)
         .eq("trip_id", tripId)
         .eq("updated_at", version.get(id) as string)

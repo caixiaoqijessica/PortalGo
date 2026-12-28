@@ -8,6 +8,8 @@
  *   firebase-admin/*           -> the given FakeDb
  *   firebase-admin/auth        -> the given FakeAuth (tests/helpers/fake-auth.js)
  *   @supabase/supabase-js      -> the given fake Supabase
+ *   workflow, workflow/api     -> the given `workflow` ({ start, sleep, experimental_lock }); by default
+ *                                 start() only records, so nothing runs in the background
  *   "@/..." path alias         -> the compiled code in .test-build/
  *
  * Call once per test file, before requiring any module under test.
@@ -23,7 +25,15 @@ class Redirect extends Error {
   }
 }
 
-function installMocks({ db, auth, supabase, afterTasks = [], cookieStore, requestHeaders = new Headers() } = {}) {
+function installMocks({ db, auth, supabase, afterTasks = [], cookieStore, requestHeaders = new Headers(), workflow } = {}) {
+  const started = [];
+  const workflowModule = {
+    start: async (fn, args) => {
+      started.push({ fn, args });
+      return { runId: `run-${started.length}` };
+    },
+    ...workflow,
+  };
   const original = Module._load;
 
   Module._load = function load(request, parent, isMain) {
@@ -55,13 +65,16 @@ function installMocks({ db, auth, supabase, afterTasks = [], cookieStore, reques
     if (supabase && request === "@supabase/supabase-js") {
       return supabase.module;
     }
+    if (request === "workflow" || request === "workflow/api") {
+      return workflowModule;
+    }
     if (request.startsWith("@/")) {
       return original.call(this, path.join(OUT, request.slice(2)), parent, isMain);
     }
     return original.call(this, request, parent, isMain);
   };
 
-  return { afterTasks, requestHeaders, restore: () => (Module._load = original) };
+  return { afterTasks, requestHeaders, started, restore: () => (Module._load = original) };
 }
 
 /** Fake Firebase credentials so `isFirebaseConfigured()` is true (the SDK itself is mocked). */

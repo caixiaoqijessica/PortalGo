@@ -100,6 +100,12 @@ export const ERROR_CODES = {
     userMessage:
       "You've reached today's limit for free lists. Please come back tomorrow.",
   },
+  TRIP_ALLOWANCE_REACHED: {
+    severity: "reject",
+    retryable: false,
+    userMessage:
+      "You've used this month's trip videos. Add this link again next month.",
+  },
   RATE_LIMITED: {
     severity: "reject",
     retryable: true,

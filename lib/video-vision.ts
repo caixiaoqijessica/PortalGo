@@ -1,4 +1,4 @@
-import { mkdir, rm } from "fs/promises";
+import { mkdtemp, rm } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 import type { ProgressReporter } from "./generation-progress";
@@ -70,8 +70,8 @@ async function runVisionPipeline(
 
   setRunAttributes({ used_vision: true });
 
-  const workDir = join(tmpdir(), `portalgo-vision-${Date.now()}`);
-  await mkdir(workDir, { recursive: true });
+  // A folder of its own: several videos of a trip can be processed at the same moment on one server.
+  const workDir = await mkdtemp(join(tmpdir(), "portalgo-vision-"));
 
   try {
     reportVision(
