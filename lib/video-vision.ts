@@ -93,7 +93,7 @@ async function runVisionPipeline(
     }
 
     // The vision_sampling experiment changes how densely frames are sampled; control passes
-    // undefined and keeps the defaults (a frame every 2 s, at most 20).
+    // undefined and keeps the defaults (a frame every 2 s, at most 20, spread over the whole video).
     const intervalSec = experimentParam<number>("vision_sampling", "intervalSec");
     const maxFrames = experimentParam<number>("vision_sampling", "maxFrames");
 
@@ -101,7 +101,7 @@ async function runVisionPipeline(
       onProgress,
       "Extracting video frames…",
       55,
-      `Sampling a frame every ${intervalSec ?? 2} seconds`
+      "Sampling frames from start to end"
     );
 
     const frames = await extractVideoFrames(videoPath, workDir, {

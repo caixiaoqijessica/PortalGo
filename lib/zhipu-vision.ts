@@ -47,12 +47,14 @@ function dedupeLines(lines: string[]): string[] {
 }
 
 const OVERLAY_PROMPT = `These are consecutive frames from a short travel video (e.g. TikTok).
-List every venue, bar, restaurant, café, hotel, or landmark name visible as ON-SCREEN TEXT overlay.
+List every place the video presents, as named in the TEXT THE CREATOR ADDED on top of the video: venues, bars, restaurants, cafés, hotels, landmarks, and also cities, towns, islands or regions when those are what it recommends (e.g. "5 cities to visit").
 
 Rules:
 - Copy text exactly as shown on screen.
 - Do NOT guess or invent names.
-- Do NOT include hashtags, @usernames, "Follow for more", city-only phrases, or generic hooks.
+- Do NOT include hashtags, @usernames, "Follow for more", or generic hooks and titles (e.g. "5 cities you must visit in Japan").
+- Leave out emojis.
+- Ignore shop signs, billboards and adverts that are part of the scene. Use a sign only if the creator added no text at all and it names the place being shown.
 - Skip duplicate names across frames.
 - Return JSON only: { "lines": ["exact overlay text", ...] } in video order.
 - If no place names appear on screen, return { "lines": [] }.`;

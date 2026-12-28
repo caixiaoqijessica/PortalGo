@@ -100,7 +100,7 @@ export const EXPERIMENTS: Record<ExperimentKey, ExperimentDef> = {
       "p95 latency",
       "estimated cost per run",
     ],
-    controlDescription: "a frame every 2 s, at most 20 frames",
+    controlDescription: "a frame every 2 s, at most 20 frames, spread over the whole video",
   },
   email_gate: {
     key: "email_gate",

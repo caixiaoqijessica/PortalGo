@@ -54,7 +54,7 @@ function buildSystemPrompt(goal: GenerationGoal): string {
       : `
 - "days" must be an empty array [].`;
 
-  return `You are a strict travel place extractor. You ONLY extract real venue/landmark names that appear explicitly in the provided SOURCE TEXT.
+  return `You are a strict travel place extractor. You ONLY extract real place names (venues, landmarks, or cities and regions the source recommends) that appear explicitly in the provided SOURCE TEXT.
 
 Return ONLY valid JSON:
 {
@@ -87,6 +87,8 @@ CRITICAL RULES — NO HALLUCINATION:
 - Use caption hooks, hashtags, list titles, or on-screen context when the place has no explicit blurb (e.g. "Featured in the creator's hidden bars roundup").
 - NEVER write only "a bar in Tokyo" or "Venue Name in City" — include a concrete hook (vibe, dish, view, why the creator picked it).
 - Only infer from themes present in the source; do not invent specific dishes, awards, or facts not supported by the text.
+- Cities, towns, islands and regions count as places ONLY when they are what the source recommends (e.g. "5 cities to visit": Tokyo, Kyoto, Osaka). Then return each one, and set "destination" to the country or region that contains them all, not to one of them.
+- A city that only says where the venues are is the "destination", never a place.
 - If no real place names exist in the source, return "places": [] and destination from hashtags/city hints only.
 - If the city or region is unclear, set "destination" to "" (empty string). NEVER use the literal word "Unknown".
 ${itineraryRules}`;

@@ -28,13 +28,25 @@ function runCommand(command: string, args: string[]): Promise<void> {
   });
 }
 
+/** Length in seconds, or null. ffmpeg prints it, then exits with an error because it was given nothing to do. */
+async function videoDuration(videoPath: string): Promise<number | null> {
+  const output = await runCommand(ffmpegPath.path, ["-hide_banner", "-i", videoPath]).then(
+    () => "",
+    (err: Error) => err.message
+  );
+  const match = output.match(/Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/);
+  return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
+}
+
+/** Frames from the whole video: `intervalSec` apart, or further when that would pass `maxFrames` before the end. */
 export async function extractVideoFrames(
   videoPath: string,
   workDir: string,
   options?: { intervalSec?: number; maxFrames?: number }
 ): Promise<string[]> {
-  const intervalSec = options?.intervalSec ?? DEFAULT_INTERVAL_SEC;
   const maxFrames = options?.maxFrames ?? DEFAULT_MAX_FRAMES;
+  const duration = await videoDuration(videoPath);
+  const intervalSec = Math.max(options?.intervalSec ?? DEFAULT_INTERVAL_SEC, (duration ?? 0) / maxFrames);
   const pattern = join(workDir, "frame_%03d.jpg");
 
   try {

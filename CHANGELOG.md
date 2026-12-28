@@ -154,6 +154,8 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
   (`docs/design/admin-console.md`).
 
 ### Fixed
+- **Videos that recommend cities.** On-screen city names were skipped on purpose, and shop signs in the background were
+  taken instead. Frames now also cover the whole video, not only its first 40 seconds.
 - **On-screen text on Vercel.** Video downloads failed because the default `yt-dlp` needs Python (set `YOUTUBE_DL_FILENAME`
   to `yt-dlp_linux` there; every Vercel build now fetches the current one, see `scripts/vercel-build.js`), and the AI service refused more than 4 images at once. Frames now go in groups of
   `AI_VISION_MAX_IMAGES`, and a group that fails no longer loses what the others showed.
