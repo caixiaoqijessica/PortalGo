@@ -152,8 +152,8 @@ These are in the Firebase and Apple consoles, so they cannot be done from the co
    `NEXT_PUBLIC_ACCOUNTS_ENABLED=true`.
 2. **Authentication → Sign-in method:** enable *Email/Password* (and its *Email link* option), *Google*, *Apple*.
 3. **Apple** needs an Apple Developer Program membership (paid), a Services ID, a key, and the return URL
-   Firebase shows you. The button is hidden until `NEXT_PUBLIC_APPLE_SIGN_IN=true`, so skip Apple if you don't
-   want that cost yet.
+   Firebase shows you. The button is hidden unless `NEXT_PUBLIC_SIGN_IN_METHODS` lists `apple`, so skip Apple if
+   you don't want that cost yet.
 4. **Authentication → Settings:**
    - *Authorized domains*: your production domain (and a stable staging domain). **Wildcards are not allowed**,
      so Google and Apple sign-in will not work on per-pull-request Vercel preview URLs. Email methods do.
@@ -164,9 +164,10 @@ These are in the Firebase and Apple consoles, so they cannot be done from the co
      Identity Platform upgrade.
 5. **Email templates** (Authentication → Templates): set the sender name and wording for verification, password
    reset and sign-in link emails.
-6. **Deploy the rules** that close Firestore to browsers: `firebase deploy --only firestore:rules` (file:
+6. **Email/password from the command line** instead of step 2: `firebase deploy --only auth` (`firebase.json`).
+7. **Deploy the rules** that close Firestore to browsers: `firebase deploy --only firestore:rules` (file:
    `firestore.rules`). The web config is public, so this is what makes client-side access impossible.
-7. **Node 22** on the machines that build and test (see `.nvmrc`).
+8. **Node 22** on the machines that build and test (see `.nvmrc`).
 
 ### Safari and Firefox
 
@@ -203,7 +204,7 @@ in Safari before relying on it.
 |---|---|
 | `NEXT_PUBLIC_ACCOUNTS_ENABLED` | `true` switches accounts on (default off) |
 | `NEXT_PUBLIC_FIREBASE_API_KEY`, `_AUTH_DOMAIN`, `_PROJECT_ID`, `_APP_ID` | The Firebase web app config. Public by design |
-| `NEXT_PUBLIC_APPLE_SIGN_IN` | `true` shows "Continue with Apple" (default hidden; needs the Apple setup above) |
+| `NEXT_PUBLIC_SIGN_IN_METHODS` | What the sign-in page offers, comma-separated: `google`, `apple`, `email_link`, `password` (default all but Apple). List only what is enabled in Firebase |
 | `AUTH_SESSION_DAYS` | Sign-in lifetime, 1–14 (default 7) |
 | `AUTH_EXCHANGES_PER_IP_HOUR` | Sign-in attempts per network per UTC hour (default 30; failed attempts count) |
 | `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Local testing only; ignored in production builds |

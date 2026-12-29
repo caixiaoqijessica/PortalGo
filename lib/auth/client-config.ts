@@ -14,7 +14,7 @@ export type PublicAuthEnv = {
   NEXT_PUBLIC_FIREBASE_PROJECT_ID?: string;
   NEXT_PUBLIC_FIREBASE_APP_ID?: string;
   NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST?: string;
-  NEXT_PUBLIC_APPLE_SIGN_IN?: string;
+  NEXT_PUBLIC_SIGN_IN_METHODS?: string;
 };
 
 export function publicAuthEnv(): PublicAuthEnv {
@@ -25,7 +25,7 @@ export function publicAuthEnv(): PublicAuthEnv {
     NEXT_PUBLIC_FIREBASE_PROJECT_ID: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
     NEXT_PUBLIC_FIREBASE_APP_ID: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
     NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST,
-    NEXT_PUBLIC_APPLE_SIGN_IN: process.env.NEXT_PUBLIC_APPLE_SIGN_IN,
+    NEXT_PUBLIC_SIGN_IN_METHODS: process.env.NEXT_PUBLIC_SIGN_IN_METHODS,
   };
 }
 
@@ -36,9 +36,17 @@ export function accountsFlagOn(env: PublicAuthEnv = publicAuthEnv()): boolean {
   return TRUE_VALUES.has((env.NEXT_PUBLIC_ACCOUNTS_ENABLED ?? "").trim().toLowerCase());
 }
 
-/** Apple sign-in needs a paid Apple Developer membership, so its button shows only when switched on. */
-export function appleSignInOn(env: PublicAuthEnv = publicAuthEnv()): boolean {
-  return TRUE_VALUES.has((env.NEXT_PUBLIC_APPLE_SIGN_IN ?? "").trim().toLowerCase());
+const SIGN_IN_METHODS = ["google", "apple", "email_link", "password"] as const;
+export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
+
+/**
+ * The methods the sign-in page offers: a comma-separated list, matching what is enabled in the Firebase console, so no
+ * button leads to an error. Default: all but Apple, which needs a paid Apple Developer membership.
+ */
+export function signInMethods(env: PublicAuthEnv = publicAuthEnv()): SignInMethod[] {
+  const asked = (env.NEXT_PUBLIC_SIGN_IN_METHODS ?? "").toLowerCase().split(",").map((m) => m.trim());
+  const known = SIGN_IN_METHODS.filter((m) => asked.includes(m));
+  return known.length ? known : ["google", "email_link", "password"];
 }
 
 export type FirebaseClientConfig = {

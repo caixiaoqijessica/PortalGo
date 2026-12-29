@@ -6,8 +6,8 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
-- **"Continue with Apple" is optional** (`NEXT_PUBLIC_APPLE_SIGN_IN`, off by default), so accounts can go live without a
-  paid Apple Developer membership.
+- **Choose the sign-in methods** (`NEXT_PUBLIC_SIGN_IN_METHODS`), so the page offers only what is enabled in Firebase.
+  Apple, which needs a paid developer membership, is off by default.
 - **Example link on the home page.** The link box starts with a real public video (five Paris restaurants). Clicking
   the box selects it, so pasting replaces it.
 - **Price ranges.** A place shows Google's price range ("¥1,000–2,000") when there is one, instead of "$$" or a dash.

@@ -18,7 +18,7 @@ import {
   signUpWithPassword,
   type SocialProvider,
 } from "@/components/auth/firebase-actions";
-import { appleSignInOn } from "@/lib/auth/client-config";
+import { signInMethods } from "@/lib/auth/client-config";
 import { firebaseErrorCode, firebaseErrorMessage } from "@/lib/auth/errors";
 import { safeNextPath } from "@/lib/auth/next-path";
 import {
@@ -29,6 +29,9 @@ import {
   type MeResult,
 } from "@/lib/auth/session-client";
 import { trackEvent } from "@/lib/analytics";
+
+const METHODS = signInMethods();
+const HAS_EMAIL = METHODS.includes("email_link") || METHODS.includes("password");
 
 type Method = "google" | "apple" | "email_link" | "password" | "demo";
 /** What one sign-in step produced: a token to exchange, or a reason there is nothing to exchange (yet). */
@@ -72,7 +75,7 @@ function SignInView() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [unverified, setUnverified] = useState(false);
-  const [tab, setTab] = useState<"link" | "password">("link");
+  const [tab, setTab] = useState<"link" | "password">(METHODS.includes("email_link") ? "link" : "password");
   const [passwordMode, setPasswordMode] = useState<PasswordMode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -264,109 +267,121 @@ function SignInView() {
 
             {providers && (
               <>
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    disabled={working}
-                    onClick={social("google")}
-                    className="btn-secondary w-full rounded-full px-6 py-3 flex items-center justify-center gap-3 disabled:opacity-60"
-                  >
-                    <GoogleMark /> {busy === "google" ? "Opening Google…" : "Continue with Google"}
-                  </button>
-                  {appleSignInOn() && (
-                    <button
-                      type="button"
-                      disabled={working}
-                      onClick={social("apple")}
-                      className="btn-secondary w-full rounded-full px-6 py-3 flex items-center justify-center gap-3 disabled:opacity-60"
-                    >
-                      <AppleMark /> {busy === "apple" ? "Opening Apple…" : "Continue with Apple"}
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-3 text-xs text-violet-500" aria-hidden>
-                  <span className="h-px flex-1 bg-violet-200" /> or use email <span className="h-px flex-1 bg-violet-200" />
-                </div>
-
-                <div role="tablist" aria-label="Email sign-in method" className="grid grid-cols-2 rounded-full bg-violet-100/70 p-1 text-sm font-semibold">
-                  {(["link", "password"] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      role="tab"
-                      aria-selected={tab === t}
-                      onClick={() => {
-                        setTab(t);
-                        setError(null);
-                        setNotice(null);
-                      }}
-                      className={`rounded-full px-3 py-1.5 ${tab === t ? "bg-white text-violet-900 shadow" : "text-violet-600"}`}
-                    >
-                      {t === "link" ? "Email me a link" : "Use a password"}
-                    </button>
-                  ))}
-                </div>
-
-                <form onSubmit={tab === "link" ? submitEmailLink : submitPassword} className="space-y-3" noValidate>
-                  <label className="block">
-                    <span className="sr-only">Email address</span>
-                    <div className="relative">
-                      <Mail className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-violet-400 pointer-events-none" aria-hidden />
-                      <input
-                        type="email"
-                        autoComplete="email"
-                        placeholder="you@example.com"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className={`${inputClass} pl-12`}
-                      />
-                    </div>
-                  </label>
-
-                  {tab === "password" && passwordMode !== "reset" && (
-                    <label className="block">
-                      <span className="sr-only">Password</span>
-                      <input
-                        type="password"
-                        autoComplete={passwordMode === "signup" ? "new-password" : "current-password"}
-                        placeholder={passwordMode === "signup" ? `Choose a password (${MIN_PASSWORD}+ characters)` : "Password"}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className={inputClass}
-                      />
-                    </label>
-                  )}
-
-                  <button type="submit" disabled={working} className="btn-primary w-full rounded-full px-6 py-3 disabled:opacity-60">
-                    {tab === "link"
-                      ? busy === "email_link" ? "Sending…" : "Email me a sign-in link"
-                      : passwordMode === "reset"
-                        ? busy === "password" ? "Sending…" : "Send reset link"
-                        : passwordMode === "signup"
-                          ? busy === "password" ? "Creating…" : "Create account"
-                          : busy === "password" ? "Signing in…" : "Sign in"}
-                  </button>
-
-                  {tab === "password" && (
-                    <p className="flex flex-wrap justify-between gap-2 text-sm text-violet-700">
-                      {passwordMode === "signin" ? (
-                        <>
-                          <button type="button" className="underline" onClick={() => { setPasswordMode("signup"); setError(null); setNotice(null); }}>
-                            Create an account
-                          </button>
-                          <button type="button" className="underline" onClick={() => { setPasswordMode("reset"); setError(null); setNotice(null); }}>
-                            Forgot password?
-                          </button>
-                        </>
-                      ) : (
-                        <button type="button" className="underline" onClick={() => { setPasswordMode("signin"); setError(null); setNotice(null); }}>
-                          Back to sign in
+                {(METHODS.includes("google") || METHODS.includes("apple")) && (
+                  <>
+                    <div className="space-y-3">
+                      {METHODS.includes("google") && (
+                        <button
+                          type="button"
+                          disabled={working}
+                          onClick={social("google")}
+                          className="btn-secondary w-full rounded-full px-6 py-3 flex items-center justify-center gap-3 disabled:opacity-60"
+                        >
+                          <GoogleMark /> {busy === "google" ? "Opening Google…" : "Continue with Google"}
                         </button>
                       )}
-                    </p>
-                  )}
-                </form>
+                      {METHODS.includes("apple") && (
+                        <button
+                          type="button"
+                          disabled={working}
+                          onClick={social("apple")}
+                          className="btn-secondary w-full rounded-full px-6 py-3 flex items-center justify-center gap-3 disabled:opacity-60"
+                        >
+                          <AppleMark /> {busy === "apple" ? "Opening Apple…" : "Continue with Apple"}
+                        </button>
+                      )}
+                    </div>
+
+                    {HAS_EMAIL && (
+                      <div className="flex items-center gap-3 text-xs text-violet-500" aria-hidden>
+                        <span className="h-px flex-1 bg-violet-200" /> or use email <span className="h-px flex-1 bg-violet-200" />
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {METHODS.includes("email_link") && METHODS.includes("password") && (
+                  <div role="tablist" aria-label="Email sign-in method" className="grid grid-cols-2 rounded-full bg-violet-100/70 p-1 text-sm font-semibold">
+                    {(["link", "password"] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === t}
+                        onClick={() => {
+                          setTab(t);
+                          setError(null);
+                          setNotice(null);
+                        }}
+                        className={`rounded-full px-3 py-1.5 ${tab === t ? "bg-white text-violet-900 shadow" : "text-violet-600"}`}
+                      >
+                        {t === "link" ? "Email me a link" : "Use a password"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {HAS_EMAIL && (
+                  <form onSubmit={tab === "link" ? submitEmailLink : submitPassword} className="space-y-3" noValidate>
+                    <label className="block">
+                      <span className="sr-only">Email address</span>
+                      <div className="relative">
+                        <Mail className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-violet-400 pointer-events-none" aria-hidden />
+                        <input
+                          type="email"
+                          autoComplete="email"
+                          placeholder="you@example.com"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          className={`${inputClass} pl-12`}
+                        />
+                      </div>
+                    </label>
+
+                    {tab === "password" && passwordMode !== "reset" && (
+                      <label className="block">
+                        <span className="sr-only">Password</span>
+                        <input
+                          type="password"
+                          autoComplete={passwordMode === "signup" ? "new-password" : "current-password"}
+                          placeholder={passwordMode === "signup" ? `Choose a password (${MIN_PASSWORD}+ characters)` : "Password"}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          className={inputClass}
+                        />
+                      </label>
+                    )}
+
+                    <button type="submit" disabled={working} className="btn-primary w-full rounded-full px-6 py-3 disabled:opacity-60">
+                      {tab === "link"
+                        ? busy === "email_link" ? "Sending…" : "Email me a sign-in link"
+                        : passwordMode === "reset"
+                          ? busy === "password" ? "Sending…" : "Send reset link"
+                          : passwordMode === "signup"
+                            ? busy === "password" ? "Creating…" : "Create account"
+                            : busy === "password" ? "Signing in…" : "Sign in"}
+                    </button>
+
+                    {tab === "password" && (
+                      <p className="flex flex-wrap justify-between gap-2 text-sm text-violet-700">
+                        {passwordMode === "signin" ? (
+                          <>
+                            <button type="button" className="underline" onClick={() => { setPasswordMode("signup"); setError(null); setNotice(null); }}>
+                              Create an account
+                            </button>
+                            <button type="button" className="underline" onClick={() => { setPasswordMode("reset"); setError(null); setNotice(null); }}>
+                              Forgot password?
+                            </button>
+                          </>
+                        ) : (
+                          <button type="button" className="underline" onClick={() => { setPasswordMode("signin"); setError(null); setNotice(null); }}>
+                            Back to sign in
+                          </button>
+                        )}
+                      </p>
+                    )}
+                  </form>
+                )}
               </>
             )}
 

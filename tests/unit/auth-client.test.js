@@ -153,8 +153,9 @@ test("signOutOnServer and fetchMe never throw", async () => {
   assert.equal(await sessionClient.fetchMe(), null);
 });
 
-test("Apple sign-in stays hidden until it is switched on", () => {
-  assert.equal(clientConfig.appleSignInOn({}), false);
-  assert.equal(clientConfig.appleSignInOn({ NEXT_PUBLIC_APPLE_SIGN_IN: "false" }), false);
-  assert.equal(clientConfig.appleSignInOn({ NEXT_PUBLIC_APPLE_SIGN_IN: "true" }), true);
+test("the sign-in page offers the listed methods, and all but Apple when none are", () => {
+  const methods = (v) => clientConfig.signInMethods({ NEXT_PUBLIC_SIGN_IN_METHODS: v });
+  for (const none of [undefined, "", " , ", "facebook"]) assert.deepEqual(methods(none), ["google", "email_link", "password"]);
+  assert.deepEqual(methods("password"), ["password"]);
+  assert.deepEqual(methods(" Password , APPLE, facebook"), ["apple", "password"]);
 });
