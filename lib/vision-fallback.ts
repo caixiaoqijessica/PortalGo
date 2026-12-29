@@ -35,6 +35,13 @@ function countPlaceLikeLines(text: string): number {
   return count;
 }
 
+/** Items of a list written in one paragraph: "1. Palace: … 2. Museum: …" or "Day 1 … Day 2 …". */
+function countInlineItems(text: string): number {
+  const numbered = text.match(/(?:^|\s)\d{1,2}[.)]\s+\p{L}/gu)?.length ?? 0;
+  const days = text.match(/\bday\s+\d{1,2}\b/gi)?.length ?? 0;
+  return Math.max(numbered, days);
+}
+
 export function needsVisionFallback(
   platform: VideoPlatform,
   caption?: string
@@ -45,6 +52,7 @@ export function needsVisionFallback(
   if (!text) return true;
 
   if (countPlaceLikeLines(text) >= 2) return false;
+  if (countInlineItems(text) >= 3) return false;
 
   const isGenericOnly = GENERIC_HOOK_PATTERNS.some((p) => p.test(text));
   if (isGenericOnly && text.length < 200) return true;

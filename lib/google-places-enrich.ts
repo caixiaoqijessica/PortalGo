@@ -13,6 +13,7 @@ import {
   summarizeOpeningHours,
   type GooglePriceRange,
 } from "./place-facts";
+import { isRightPlace, isService, isWithinReach } from "./place-match";
 
 /** Set for the rest of a run once Google rejects the Places key, so we stop calling it. */
 const PLACES_DENIED_FLAG = "google_places_denied";
@@ -41,6 +42,7 @@ type GooglePlace = {
   priceRange?: GooglePriceRange;
   types?: string[];
   primaryType?: string;
+  businessStatus?: string;
   websiteUri?: string;
   regularOpeningHours?: {
     weekdayDescriptions?: string[];
@@ -196,7 +198,8 @@ function mapGooglePlaceToDetails(
   const types = place.types ?? [];
   const priceLevel = parsePriceLevel(place.priceLevel);
   const hours = summarizeOpeningHours(
-    place.regularOpeningHours?.weekdayDescriptions
+    place.regularOpeningHours?.weekdayDescriptions,
+    place.businessStatus
   );
   const { whyVisit, summarySource, summaryAttribution } =
     resolveWhyVisitFromGoogle(place, fallbackWhyVisit, placeName, destination);
@@ -226,24 +229,14 @@ function mapGooglePlaceToDetails(
   };
 }
 
-/**
- * Look a place up in Google Places. `near` steers the search when the position is roughly known. The position in the
- * answer belongs to the same place as the details, so prefer it over a geocoded one.
- */
-export async function fetchGooglePlaceDetails(
-  name: string,
+/** One Google search. Null when it failed (already recorded), so callers can tell that from "nothing found". */
+async function searchPlaces(
+  textQuery: string,
   near: LatLng | null,
-  destination?: string,
-  fallbackWhyVisit?: string
-): Promise<{ details: PlaceDetails; position: LatLng | null } | null> {
-  const apiKey = getPlacesApiKey();
-  if (!apiKey) return null;
-  if (runFlag(PLACES_DENIED_FLAG)) return null;
-
-  const textQuery = destination ? `${name}, ${destination}` : name;
-
+  radius: number,
+  apiKey: string
+): Promise<GooglePlace[] | null> {
   countApiCall("google_places");
-
   try {
     const response = await fetchWithTimeout(PLACES_SEARCH_URL, {
       method: "POST",
@@ -251,14 +244,14 @@ export async function fetchGooglePlaceDetails(
         "Content-Type": "application/json",
         "X-Goog-Api-Key": apiKey,
         "X-Goog-FieldMask":
-          "places.id,places.location,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel,places.priceRange,places.primaryType,places.editorialSummary,places.generativeSummary,places.reviewSummary,places.reviews,places.photos,places.websiteUri,places.types",
+          "places.id,places.location,places.displayName,places.businessStatus,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel,places.priceRange,places.primaryType,places.editorialSummary,places.generativeSummary,places.reviewSummary,places.reviews,places.photos,places.websiteUri,places.types",
       },
       body: JSON.stringify({
         textQuery,
-        maxResultCount: 1,
+        maxResultCount: 3,
         languageCode: "en",
         ...(near
-          ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 800 } } }
+          ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius } } }
           : {}),
       }),
     }, { timeoutMs: 10_000, retries: 1, backoffMs: 500, stage: "enrich" });
@@ -277,23 +270,54 @@ export async function fetchGooglePlaceDetails(
       );
       return null;
     }
-
-    const data = (await response.json()) as { places?: GooglePlace[] };
-    const place = data.places?.[0];
-    if (!place) return null;
-
-    const { latitude, longitude } = place.location ?? {};
-    return {
-      details: mapGooglePlaceToDetails(place, getPhotoApiKey(), fallbackWhyVisit, destination, name),
-      position:
-        Number.isFinite(latitude) && Number.isFinite(longitude)
-          ? { lat: latitude as number, lng: longitude as number }
-          : null,
-    };
+    return ((await response.json()) as { places?: GooglePlace[] }).places ?? [];
   } catch (err) {
     recordIssue("enrich", "PLACES_ENRICH_FAILED", err);
     return null;
   }
+}
+
+function positionOf(place?: GooglePlace): LatLng | null {
+  const { latitude, longitude } = place?.location ?? {};
+  return Number.isFinite(latitude) && Number.isFinite(longitude)
+    ? { lat: latitude as number, lng: longitude as number }
+    : null;
+}
+
+/**
+ * Look a place up in Google Places. `near` steers the search when the position is roughly known. The position in the
+ * answer belongs to the same place as the details, so prefer it over a geocoded one.
+ *
+ * Google always answers with something, so the name and type are checked. A day trip ("Nami Island" in a Seoul video)
+ * isn't in the destination, and asking for it there finds a ticket office: then the name is searched for on its own.
+ */
+export async function fetchGooglePlaceDetails(
+  name: string,
+  near: LatLng | null,
+  destination?: string,
+  fallbackWhyVisit?: string
+): Promise<{ details: PlaceDetails; position: LatLng | null } | null> {
+  const apiKey = getPlacesApiKey();
+  if (!apiKey) return null;
+  if (runFlag(PLACES_DENIED_FLAG)) return null;
+
+  const found = await searchPlaces(destination ? `${name}, ${destination}` : name, near, 800, apiKey);
+  if (!found) return null;
+
+  let place = found.find((p) => isRightPlace(name, p, destination));
+  const around = positionOf(found[0]) ?? near;
+  if (!place && destination && around) {
+    const wider = await searchPlaces(name, around, 50_000, apiKey);
+    place = wider?.find((p) => isRightPlace(name, p, destination) && isWithinReach(p, around));
+  }
+  // A translated name fits nothing, and Google's first answer is then usually right. An office never is.
+  place ??= found.find((p) => !isService(p));
+  if (!place) return null;
+
+  return {
+    details: mapGooglePlaceToDetails(place, getPhotoApiKey(), fallbackWhyVisit, destination, name),
+    position: positionOf(place),
+  };
 }
 
 export function isFoodPlace(types?: string[]): boolean {

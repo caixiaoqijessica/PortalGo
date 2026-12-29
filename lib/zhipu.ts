@@ -2,13 +2,23 @@ import { PipelineError } from "./observability/error-codes";
 import {
   countApiCall,
   experimentParam,
+  timeRemainingMs,
   type StageId,
 } from "./observability/record";
 import { fetchWithTimeout } from "./http";
 import { aiProvider } from "./ai-provider";
 
-/** Per-attempt LLM timeout; one retry covers 429s and transient 5xx. */
-const LLM_TIMEOUT_MS = 45_000;
+/**
+ * Per-attempt LLM timeout; one retry covers 429s and transient 5xx. A long list can take a reasoning model over 45 s.
+ * Two attempts must still fit in the run, with time left to look the places up.
+ */
+const LLM_TIMEOUT_MS = 90_000;
+const LLM_MIN_TIMEOUT_MS = 20_000;
+const AFTER_LLM_MS = 40_000;
+
+export function llmTimeoutMs(remainingMs: number): number {
+  return Math.round(Math.min(LLM_TIMEOUT_MS, Math.max(LLM_MIN_TIMEOUT_MS, (remainingMs - AFTER_LLM_MS) / 2)));
+}
 
 export type ZhipuMessage = {
   role: "system" | "user" | "assistant";
@@ -75,7 +85,7 @@ export async function zhipuChatCompletion(
         },
         body: JSON.stringify(body),
       },
-      { timeoutMs: LLM_TIMEOUT_MS, retries: 1, backoffMs: 1500, stage }
+      { timeoutMs: llmTimeoutMs(timeRemainingMs()), retries: 1, backoffMs: 1500, stage }
     );
   } catch (err) {
     throw new PipelineError(

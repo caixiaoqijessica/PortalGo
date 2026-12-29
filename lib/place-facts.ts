@@ -23,10 +23,13 @@ function dayList(days: number[]): string {
  * are, then any days with other hours, then the closed ones: "Mon–Thu · Fri 10:00 AM – 9:00 PM · Closed Sun".
  * `weekdays` is Google's list, one "Monday: 9:00 AM – 5:00 PM" per day, in an order that varies by locale.
  */
-export function summarizeOpeningHours(weekdays?: string[]): {
+export function summarizeOpeningHours(weekdays?: string[], businessStatus?: string): {
   openingHours?: string;
   openingDays?: string;
 } {
+  if (businessStatus === "CLOSED_PERMANENTLY") return { openingHours: "Permanently closed" };
+  if (businessStatus === "CLOSED_TEMPORARILY") return { openingHours: "Temporarily closed" };
+
   const byHours = new Map<string, number[]>();
   const closed: number[] = [];
   const week = (weekdays ?? [])
@@ -80,7 +83,8 @@ export function formatPriceRange(range?: GooglePriceRange): string | undefined {
       maximumFractionDigits: 0,
     });
     if (high === null) return `${money.format(low)}+`;
-    if (low <= 0) return `Under ${money.format(high)}`;
+    // The lowest band starts at one unit: "₩1–10,000" only means "under ₩10,000".
+    if (low <= 1) return `Under ${money.format(high)}`;
     return `${money.format(low)}–${high.toLocaleString("en-US")}`;
   } catch {
     return undefined; // not a currency code

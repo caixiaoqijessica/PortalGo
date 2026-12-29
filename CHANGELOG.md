@@ -160,6 +160,11 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 - **Opening hours were Monday's, shown for the whole week.** A museum closed on Mondays read "Closed", with all seven
   days listed. The hours are now those of most open days, with different days and closed days named
   (`lib/place-facts.ts`).
+- **Wrong places for day trips.** "Nami Island" in a Seoul video matched an office in Seoul, and "DMZ" a travel agency.
+  Google's answers are now checked by name and type, and a poor match is searched for again without the city
+  (`lib/place-match.ts`; at most one extra search per place). Closed-down places say so instead of showing no hours.
+- **Long lists timed out.** The AI call gets up to 90 s instead of 45 s, within the run's time limit. Captions with a
+  numbered or day-by-day list in one paragraph no longer trigger the slow reading of on-screen text.
 - **Visit lengths** cover many more kinds of place, use Google's main type for the place, and read "About 1h 30m",
   since they are PortalGo's estimates. Whole cities no longer show three empty boxes.
 - **Videos that recommend cities.** On-screen city names were skipped on purpose, and shop signs in the background were

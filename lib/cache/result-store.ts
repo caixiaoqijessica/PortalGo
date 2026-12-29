@@ -16,7 +16,7 @@ import type { Itinerary } from "../types";
 import { canonicalizeVideoUrl } from "./url-key";
 
 /** Bump when extraction logic or prompts change so older cached results are not served. */
-export const PIPELINE_VERSION = "4";
+export const PIPELINE_VERSION = "5";
 
 const CACHE = "result_cache";
 const ITINERARIES = "itineraries";

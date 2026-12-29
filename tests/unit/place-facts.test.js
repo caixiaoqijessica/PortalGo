@@ -50,6 +50,11 @@ test("lunch and dinner sittings, closed all week, and nothing known", () => {
   assert.deepEqual(summarizeOpeningHours([]), {});
 });
 
+test("a place that has shut says so", () => {
+  assert.deepEqual(summarizeOpeningHours(week(...Array(7).fill("9:00 AM – 5:00 PM")), "CLOSED_PERMANENTLY"), { openingHours: "Permanently closed" });
+  assert.deepEqual(summarizeOpeningHours(undefined, "CLOSED_TEMPORARILY"), { openingHours: "Temporarily closed" });
+});
+
 test("price ranges", () => {
   const range = (currencyCode, low, high) => ({
     ...(low == null ? {} : { startPrice: { currencyCode, units: low } }),
@@ -58,6 +63,7 @@ test("price ranges", () => {
   assert.equal(formatPriceRange(range("JPY", "1000", "2000")), "¥1,000–2,000");
   assert.equal(formatPriceRange(range("EUR", "100")), "€100+");
   assert.equal(formatPriceRange(range("KRW", null, "10000")), "Under ₩10,000");
+  assert.equal(formatPriceRange(range("KRW", "1", "10000")), "Under ₩10,000");
   assert.equal(formatPriceRange({ startPrice: { currencyCode: "USD" }, endPrice: { currencyCode: "USD", units: "10" } }), "Under $10");
   for (const bad of [undefined, {}, range("not a code", "1", "2"), range("USD", "20", "10"), range("USD", "x", "10")]) {
     assert.equal(formatPriceRange(bad), undefined);
