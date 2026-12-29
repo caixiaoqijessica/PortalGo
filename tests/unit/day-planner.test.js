@@ -153,6 +153,9 @@ test("the AI is told the plan and can only return words", () => {
   const [a, b] = itinerary.places.map((p) => p.id);
   const messages = buildPlanNotesMessages(itinerary, [[a], [b]]);
   assert.deepEqual(JSON.parse(messages[1].content).plan[0], { day: 1, stops: [{ name: "Louvre", kind: "Museum" }] });
+  const club = place("Mun", 0, 0, { placeTypes: ["night_club", "bar", "restaurant"] });
+  const [, about] = buildPlanNotesMessages({ destination: "Paris", places: [club] }, [[club.id]]);
+  assert.equal(JSON.parse(about.content).plan[0].stops[0].kind, "Restaurant");
   assert.equal(buildPlanNotesMessages(itinerary, [["someone-else"]]), null);
 
   assert.deepEqual(parsePlanNotes('{"days":[{"day":2,"title":"Day 2: River walk","note":"Go  slowly."},{"day":9,"title":"Extra"}]}', 2), [
