@@ -348,6 +348,13 @@ export function displayPriceLabel(details: PlaceDetails): string {
   return details.priceLabel ?? details.ticketPrice ?? "—";
 }
 
+/** False for a whole city or region, which has no hours, price or visit length to show. */
+export function hasVisitFacts(details: PlaceDetails): boolean {
+  return Boolean(
+    details.openingHours || details.typicalDurationMinutes || displayPriceLabel(details) !== "—"
+  );
+}
+
 export function getPlaceDetails(place: Place, destination: string): PlaceDetails {
   const stored = PLACE_DETAILS[place.id];
   const officialWebsite = getOfficialWebsite(place.id, place.name, destination);

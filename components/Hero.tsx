@@ -10,6 +10,8 @@ type HeroProps = {
   onEmailChange: (value: string) => void;
   emailError: string | null;
   url: string;
+  /** The link is the one filled in for the visitor, not one they pasted. */
+  isExampleUrl?: boolean;
   onUrlChange: (value: string) => void;
   urlError: string | null;
   onGenerate: () => void;
@@ -28,6 +30,7 @@ export function Hero({
   onEmailChange,
   emailError,
   url,
+  isExampleUrl = false,
   onUrlChange,
   urlError,
   onGenerate,
@@ -97,7 +100,12 @@ export function Hero({
             Signed in as <strong>{signedInAs}</strong>. Your lists are saved to your account.
           </p>
         )}
-        <URLInput value={url} onChange={onUrlChange} error={urlError} />
+        <URLInput value={url} onChange={onUrlChange} error={urlError} selectOnFocus={isExampleUrl} />
+        {isExampleUrl && (
+          <p className="text-sm text-violet-600">
+            Example filled in: 5 Paris restaurants with Eiffel Tower views. Paste your own link to replace it.
+          </p>
+        )}
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <button
             type="button"

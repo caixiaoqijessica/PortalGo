@@ -27,6 +27,11 @@ import type { GenerationProgressEvent } from "@/lib/generation-progress";
 import type { CityKey } from "@/lib/types";
 
 const DEMO_URL = DEMO_VIDEO_URLS.tokyo;
+/**
+ * A real public video, filled in so a first visitor can press the button straight away: five
+ * restaurants in Paris, so hours, price and visit length all have something to show.
+ */
+const EXAMPLE_VIDEO_URL = "https://www.tiktok.com/@limitlesssecrets/video/7563340150651047190";
 
 const INVALID_URL_MESSAGE =
   "That doesn't look like a video link — try a TikTok, Instagram Reel, or YouTube Shorts URL.";
@@ -44,7 +49,7 @@ export default function HomePage() {
   const signedIn = isVerifiedAccount(session);
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(EXAMPLE_VIDEO_URL);
   const [urlError, setUrlError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
@@ -199,6 +204,7 @@ export default function HomePage() {
         }}
         emailError={emailError}
         url={url}
+        isExampleUrl={url === EXAMPLE_VIDEO_URL}
         onUrlChange={(v) => {
           setUrl(v);
           if (urlError) setUrlError(null);

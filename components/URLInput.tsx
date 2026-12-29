@@ -7,6 +7,8 @@ type URLInputProps = {
   onChange: (value: string) => void;
   error?: string | null;
   placeholder?: string;
+  /** Selects the whole link on focus, so pasting replaces it. */
+  selectOnFocus?: boolean;
 };
 
 export function URLInput({
@@ -14,6 +16,7 @@ export function URLInput({
   onChange,
   error,
   placeholder = "Paste a TikTok, Instagram Reel, or YouTube Shorts link…",
+  selectOnFocus = false,
 }: URLInputProps) {
   return (
     <div className="w-full">
@@ -27,6 +30,7 @@ export function URLInput({
           type="url"
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onFocus={selectOnFocus ? (e) => e.currentTarget.select() : undefined}
           placeholder={placeholder}
           className="w-full bg-transparent text-base md:text-lg text-violet-950 placeholder:text-violet-400/70 outline-none"
           aria-invalid={Boolean(error)}

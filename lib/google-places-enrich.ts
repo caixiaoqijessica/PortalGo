@@ -7,6 +7,12 @@ import {
   setRunFlag,
 } from "./observability/record";
 import { fetchWithTimeout } from "./http";
+import {
+  estimateVisitMinutes,
+  formatPriceRange,
+  summarizeOpeningHours,
+  type GooglePriceRange,
+} from "./place-facts";
 
 /** Set for the rest of a run once Google rejects the Places key, so we stop calling it. */
 const PLACES_DENIED_FLAG = "google_places_denied";
@@ -21,17 +27,6 @@ const FOOD_TYPES = new Set([
   "meal_takeaway",
 ]);
 
-const DURATION_BY_TYPE: Record<string, number> = {
-  bar: 60,
-  night_club: 90,
-  cafe: 45,
-  restaurant: 90,
-  museum: 120,
-  tourist_attraction: 90,
-  park: 60,
-  shopping_mall: 120,
-};
-
 type LatLng = { lat: number; lng: number };
 
 type LocalizedText = { text?: string; languageCode?: string };
@@ -43,7 +38,9 @@ type GooglePlace = {
   rating?: number;
   userRatingCount?: number;
   priceLevel?: string;
+  priceRange?: GooglePriceRange;
   types?: string[];
+  primaryType?: string;
   websiteUri?: string;
   regularOpeningHours?: {
     weekdayDescriptions?: string[];
@@ -113,26 +110,6 @@ function parsePriceLevel(raw?: string): number | undefined {
   if (map[raw] != null) return map[raw];
   const n = Number(raw);
   return Number.isFinite(n) ? n : undefined;
-}
-
-function formatOpeningHours(place: GooglePlace): {
-  openingHours?: string;
-  openingDays?: string;
-} {
-  const days = place.regularOpeningHours?.weekdayDescriptions;
-  if (!days?.length) return {};
-  return {
-    openingHours: days[0]?.replace(/^[^:]+:\s*/, "") ?? days[0],
-    openingDays: days.map((d) => d.split(":")[0]).join(", "),
-  };
-}
-
-function estimateDuration(types?: string[]): number | undefined {
-  if (!types?.length) return undefined;
-  for (const t of types) {
-    if (DURATION_BY_TYPE[t] != null) return DURATION_BY_TYPE[t];
-  }
-  return undefined;
 }
 
 function geminiAttribution(place: GooglePlace): string | undefined {
@@ -218,12 +195,14 @@ function mapGooglePlaceToDetails(
 ): PlaceDetails {
   const types = place.types ?? [];
   const priceLevel = parsePriceLevel(place.priceLevel);
-  const hours = formatOpeningHours(place);
+  const hours = summarizeOpeningHours(
+    place.regularOpeningHours?.weekdayDescriptions
+  );
   const { whyVisit, summarySource, summaryAttribution } =
     resolveWhyVisitFromGoogle(place, fallbackWhyVisit, placeName, destination);
 
   const photoName = place.photos?.[0]?.name;
-  const duration = estimateDuration(types);
+  const duration = estimateVisitMinutes(types, place.primaryType);
 
   return {
     ...(place.rating != null ? { rating: place.rating } : {}),
@@ -231,12 +210,9 @@ function mapGooglePlaceToDetails(
       ? { reviewCount: place.userRatingCount }
       : {}),
     ...hours,
-    ...(priceLevel != null
-      ? {
-          priceLevel,
-          priceLabel: formatPriceLabel(priceLevel),
-        }
-      : { priceLabel: "—" }),
+    ...(priceLevel != null ? { priceLevel } : {}),
+    // Amounts say more than "$$"; Google has them for many places that have no price level.
+    priceLabel: formatPriceRange(place.priceRange) ?? formatPriceLabel(priceLevel),
     ...(duration != null ? { typicalDurationMinutes: duration } : {}),
     ...(whyVisit ? { whyVisit } : {}),
     ...(summarySource ? { summarySource } : {}),
@@ -275,11 +251,12 @@ export async function fetchGooglePlaceDetails(
         "Content-Type": "application/json",
         "X-Goog-Api-Key": apiKey,
         "X-Goog-FieldMask":
-          "places.id,places.location,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel,places.editorialSummary,places.generativeSummary,places.reviewSummary,places.reviews,places.photos,places.websiteUri,places.types",
+          "places.id,places.location,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.priceLevel,places.priceRange,places.primaryType,places.editorialSummary,places.generativeSummary,places.reviewSummary,places.reviews,places.photos,places.websiteUri,places.types",
       },
       body: JSON.stringify({
         textQuery,
         maxResultCount: 1,
+        languageCode: "en",
         ...(near
           ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 800 } } }
           : {}),

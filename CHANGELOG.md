@@ -6,6 +6,9 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Example link on the home page.** The link box starts with a real public video (five Paris restaurants). Clicking
+  the box selects it, so pasting replaces it.
+- **Price ranges.** A place shows Google's price range ("¥1,000–2,000") when there is one, instead of "$$" or a dash.
 - **Other AI services.** `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL` point extraction at any OpenAI-compatible service
   instead of Zhipu (`lib/ai-provider.ts`). `AI_VISION_MODEL` picks the model that reads on-screen text.
 - **Background runner for trip imports** (decision 0003, phase 0; off with the rest of trips). Adding videos to a trip
@@ -154,6 +157,11 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
   (`docs/design/admin-console.md`).
 
 ### Fixed
+- **Opening hours were Monday's, shown for the whole week.** A museum closed on Mondays read "Closed", with all seven
+  days listed. The hours are now those of most open days, with different days and closed days named
+  (`lib/place-facts.ts`).
+- **Visit lengths** cover many more kinds of place, use Google's main type for the place, and read "About 1h 30m",
+  since they are PortalGo's estimates. Whole cities no longer show three empty boxes.
 - **Videos that recommend cities.** On-screen city names were skipped on purpose, and shop signs in the background were
   taken instead. Frames now also cover the whole video, not only its first 40 seconds.
 - **On-screen text on Vercel.** Video downloads failed because the default `yt-dlp` needs Python (set `YOUTUBE_DL_FILENAME`

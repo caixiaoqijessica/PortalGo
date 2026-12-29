@@ -9,7 +9,8 @@ import {
   Star,
 } from "lucide-react";
 import type { Place } from "@/lib/types";
-import { displayPriceLabel, getPlaceDetails } from "@/lib/place-details";
+import { displayPriceLabel, getPlaceDetails, hasVisitFacts } from "@/lib/place-details";
+import { formatDuration } from "@/lib/time-estimate";
 import { formatPlaceListLabel } from "@/lib/place-type-label";
 
 type ExtractedPlaceRowProps = {
@@ -116,6 +117,7 @@ export function ExtractedPlaceRow({
           )}
         </div>
 
+        {hasVisitFacts(details) && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div className="rounded-lg bg-violet-50/80 px-3 py-2">
             <p className="text-[10px] font-bold uppercase tracking-wider text-violet-400">
@@ -142,11 +144,12 @@ export function ExtractedPlaceRow({
             </p>
             <p className="text-sm font-medium text-violet-900">
               {details.typicalDurationMinutes != null
-                ? `${details.typicalDurationMinutes} min`
+                ? `About ${formatDuration(details.typicalDurationMinutes)}`
                 : "—"}
             </p>
           </div>
         </div>
+        )}
 
         {details.whyVisit && (
           <div className="space-y-1">

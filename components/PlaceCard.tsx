@@ -13,7 +13,8 @@ import {
   Utensils,
 } from "lucide-react";
 import type { Place } from "@/lib/types";
-import { displayPriceLabel, getPlaceDetails } from "@/lib/place-details";
+import { displayPriceLabel, getPlaceDetails, hasVisitFacts } from "@/lib/place-details";
+import { formatDuration } from "@/lib/time-estimate";
 import { DurationChips } from "./DurationChips";
 
 type PlaceCardProps = {
@@ -209,7 +210,7 @@ export function PlaceCard({
             </button>
           </div>
 
-          {!place.isHotel && (
+          {!place.isHotel && hasVisitFacts(details) && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
               <div className="glass-card rounded-lg px-2.5 py-2">
                 <p className="text-violet-400 font-medium">Hours</p>
@@ -232,7 +233,7 @@ export function PlaceCard({
                 </p>
                 <p className="text-violet-900 font-semibold">
                   {details.typicalDurationMinutes != null
-                    ? `${details.typicalDurationMinutes} min`
+                    ? `About ${formatDuration(details.typicalDurationMinutes)}`
                     : "—"}
                 </p>
               </div>
