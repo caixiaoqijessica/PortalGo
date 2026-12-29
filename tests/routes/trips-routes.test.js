@@ -55,6 +55,9 @@ const tripsRoute = route("trips");
 const tripRoute = route("trips/[id]");
 const sourcesRoute = route("trips/[id]/sources");
 const ratingRoute = route("trips/[id]/places/[placeId]/rating");
+const inviteRoute = route("trips/[id]/invite");
+const memberRoute = route("trips/[id]/members/[key]");
+const joinRoute = route("trips/join");
 const session = route("auth/session");
 const store = require(path.join(out, "lib/trips/store.js"));
 const rules = require(path.join(out, "lib/trips/rules.js"));
@@ -110,7 +113,13 @@ const remove = (id, headers) => call(tripRoute.DELETE, { method: "DELETE", param
 const addVideos = (id, body, headers) => call(sourcesRoute.POST, { method: "POST", params: { id }, body, headers });
 const rate = (id, placeId, body, headers) => call(ratingRoute.PUT, { method: "PUT", params: { id, placeId }, body, headers });
 
-/** Every route on one trip once: opening it first, then the four writes. */
+const getInvite = (id, headers) => call(inviteRoute.GET, { params: { id }, headers });
+const inviteOn = (id, headers) => call(inviteRoute.POST, { method: "POST", params: { id }, headers });
+const inviteOff = (id, headers) => call(inviteRoute.DELETE, { method: "DELETE", params: { id }, headers });
+const kick = (id, key, headers) => call(memberRoute.DELETE, { method: "DELETE", params: { id, key }, headers });
+const join = (token, headers) => call(joinRoute.POST, { method: "POST", body: { token }, headers });
+
+/** Every route on one trip once: opening it first, then the writes. */
 function tripRoutes(id = MISSING, placeId = MISSING, headers = SAME) {
   return [
     open(id, headers),
@@ -118,12 +127,18 @@ function tripRoutes(id = MISSING, placeId = MISSING, headers = SAME) {
     remove(id, headers),
     addVideos(id, { links: [tiktok(1)] }, headers),
     rate(id, placeId, { rating: "want" }, headers),
+    inviteOn(id, headers),
+    inviteOff(id, headers),
+    kick(id, "0123456789abcdef", headers),
   ];
 }
 
 /** Every trips route once, for the front-door tests. */
 function everyRoute(id = MISSING, placeId = MISSING, headers = SAME) {
-  return [list(headers), create({ name: "Lisbon" }, headers), ...tripRoutes(id, placeId, headers)];
+  return [
+    list(headers), create({ name: "Lisbon" }, headers), join("a".repeat(22), headers), getInvite(id, headers),
+    ...tripRoutes(id, placeId, headers),
+  ];
 }
 
 async function aliceTrip(fields = { name: "Lisbon" }) {
@@ -146,6 +161,12 @@ test("with trips switched off, every trips route is a 404, even for a signed-in 
   process.env.NEXT_PUBLIC_TRIPS_ENABLED = "false";
   for (const r of await Promise.all(everyRoute())) assert.equal(r.status, 404);
   assert.deepEqual(await rows("trips"), []);
+});
+
+test("in preview the routes work, so people given the address can try trips", async () => {
+  await signInAs(ALICE);
+  process.env.NEXT_PUBLIC_TRIPS_ENABLED = "preview";
+  assert.equal((await list()).status, 200);
 });
 
 test("trips need accounts and trip storage too: without either, the routes are a 404", async () => {
@@ -176,7 +197,9 @@ test("an unverified account can't use trips", async () => {
 test("writes from other sites are refused, even when signed in, and change nothing", async () => {
   const trip = await aliceTrip();
   const place = await addPlace(trip.id);
-  const writes = [create({ name: "Porto" }, CROSS), ...tripRoutes(trip.id, place.id, CROSS).slice(1)];
+  await inviteOn(trip.id);
+  const [{ token }] = await rows("trip_invites");
+  const writes = [create({ name: "Porto" }, CROSS), join(token, CROSS), ...tripRoutes(trip.id, place.id, CROSS).slice(1)];
   for (const r of await Promise.all(writes)) {
     assert.equal(r.status, 403);
     assert.equal((await r.json()).code, "FORBIDDEN_ORIGIN");
@@ -185,6 +208,7 @@ test("writes from other sites are refused, even when signed in, and change nothi
   assert.equal((await rows("trips"))[0].name, "Lisbon");
   assert.deepEqual(await rows("trip_sources"), []);
   assert.deepEqual(await rows("place_ratings"), []);
+  assert.deepEqual((await rows("trip_invites")).map((i) => i.token), [token], "the link is still on");
 });
 
 // ---------------------------------------------------------------- a trip end to end
@@ -438,4 +462,150 @@ test("viewers and strangers start nothing", async () => {
   await mem.from("trip_members").insert({ trip_id: trip.id, uid: "bob", role: "viewer" });
   assert.equal((await addVideos(trip.id, { links: [tiktok(1)] })).status, 403);
   assert.equal(runs.length, 0);
+});
+
+// ---------------------------------------------------------------- planning with friends
+
+const trip_ = async (id) => (await (await open(id)).json()).trip;
+
+/** Alice's trip with one place, her invite link on, and Bob joined through it. */
+async function sharedTrip() {
+  const trip = await aliceTrip();
+  const place = await addPlace(trip.id);
+  const { token } = await (await inviteOn(trip.id)).json();
+  await signInAs(BOB);
+  const joined = await join(token);
+  assert.deepEqual([joined.status, await joined.json()], [200, { tripId: trip.id, joined: true }]);
+  return { trip, place, token };
+}
+
+test("a friend joins by link as an editor, and both see each other's votes and names but no uid or email", async () => {
+  const { trip, place } = await sharedTrip();
+  db.docs.set("users/alice", { ...db.docs.get("users/alice"), displayName: "Ana" });
+  assert.equal((await rate(trip.id, place.id, { rating: "skip" })).status, 200);
+  await signInAs(ALICE);
+  await rate(trip.id, place.id, { rating: "want" });
+
+  await signInAs(BOB);
+  const seen = await trip_(trip.id);
+  assert.deepEqual(seen.members.map((m) => [m.name, m.role, m.you]), [["Ana", "owner", false], [null, "editor", true]]);
+  const [ana, bob] = seen.members.map((m) => m.key);
+  assert.deepEqual(seen.votes, { [place.id]: { [ana]: "want", [bob]: "skip" } });
+  assert.deepEqual(seen.myRatings, { [place.id]: "skip" });
+  assert.doesNotMatch(JSON.stringify(seen), /alice|bob|example\.com/);
+  assert.deepEqual((await (await list()).json()).trips.map((t) => [t.id, t.role]), [[trip.id, "editor"]]);
+  assert.equal(metric("trip_joined"), 1);
+});
+
+test("a person's key differs between trips, so it can't be used to follow them", async () => {
+  const a = await aliceTrip();
+  const b = await aliceTrip({ name: "Porto" });
+  assert.notEqual((await trip_(a.id)).members[0].key, (await trip_(b.id)).members[0].key);
+});
+
+test("the trip opens without names when the accounts store is down", async () => {
+  const { trip } = await sharedTrip();
+  const view = require(path.join(out, "lib/trips/view.js"));
+  db.failGets = true;
+  assert.deepEqual((await view.openTrip("bob", trip.id)).members.map((m) => m.name), [null, null]);
+});
+
+test("joining twice changes nothing, and the owner keeps their role when opening their own link", async () => {
+  const { trip, token } = await sharedTrip();
+  assert.deepEqual(await (await join(token)).json(), { tripId: trip.id, joined: false });
+  await signInAs(ALICE);
+  assert.deepEqual(await (await join(token)).json(), { tripId: trip.id, joined: false });
+  assert.deepEqual((await rows("trip_members")).map((m) => [m.uid, m.role]).sort(), [["alice", "owner"], ["bob", "editor"]]);
+});
+
+test("only the owner sees, creates or turns off the invite link", async () => {
+  const { trip, token } = await sharedTrip();
+  for (const r of [await getInvite(trip.id), await inviteOn(trip.id), await inviteOff(trip.id)]) {
+    assert.equal(r.status, 403);
+    assert.doesNotMatch(await r.text(), new RegExp(token));
+  }
+  await signInAs(ALICE);
+  assert.deepEqual(await (await getInvite(trip.id)).json(), { token });
+  assert.deepEqual(await (await inviteOn(trip.id)).json(), { token }, "turning it on again keeps the same link");
+});
+
+test("a link that was turned off never works again, and answers like one that never existed", async () => {
+  const { trip, token } = await sharedTrip();
+  await signInAs(ALICE);
+  assert.equal((await inviteOff(trip.id)).status, 200);
+  assert.deepEqual(await (await getInvite(trip.id)).json(), { token: null });
+  const { token: next } = await (await inviteOn(trip.id)).json();
+  assert.notEqual(next, token);
+
+  await signInAs({ uid: "carol", email: "carol@example.com", provider: "google.com" });
+  const old = await join(token);
+  const never = await join("z".repeat(22));
+  assert.deepEqual([old.status, never.status], [404, 404]);
+  assert.deepEqual(await old.json(), await never.json());
+  for (const bad of ["", "nonsense", 5, null, undefined]) assert.equal((await join(bad)).status, 404);
+  assert.equal((await rows("trip_members")).length, 2);
+  assert.equal(await store.previewInvite(token), null);
+  assert.deepEqual(await store.previewInvite(next), { name: "Lisbon", destination: null, members: 2 });
+});
+
+test("a full trip turns people away", async () => {
+  const trip = await aliceTrip();
+  const { token } = await (await inviteOn(trip.id)).json();
+  for (let i = 1; i < rules.MAX_MEMBERS_PER_TRIP; i++) assert.equal((await store.joinTrip(`friend${i}`, token)).ok, true);
+  await signInAs(BOB);
+  const res = await join(token);
+  assert.deepEqual([res.status, (await res.json()).code], [409, "TRIP_FULL"]);
+  assert.equal((await rows("trip_members")).length, rules.MAX_MEMBERS_PER_TRIP);
+});
+
+test("removing someone takes their votes and turns the link off, so they can't walk back in", async () => {
+  const { trip, place, token } = await sharedTrip();
+  await rate(trip.id, place.id, { rating: "want" });
+  await signInAs(ALICE);
+  const bob = (await trip_(trip.id)).members.find((m) => !m.you).key;
+  assert.equal((await kick(trip.id, bob)).status, 200);
+  assert.deepEqual(await rows("place_ratings"), []);
+  assert.equal((await kick(trip.id, bob)).status, 404);
+
+  await signInAs(BOB);
+  assert.equal((await open(trip.id)).status, 404);
+  assert.equal((await join(token)).status, 404);
+});
+
+test("a member can leave but not remove others; the owner can't leave", async () => {
+  const { trip, token } = await sharedTrip();
+  const alice = (await trip_(trip.id)).members.find((m) => !m.you).key;
+  assert.equal((await kick(trip.id, alice)).status, 403);
+  assert.equal((await kick(trip.id, "me")).status, 200);
+  assert.equal((await open(trip.id)).status, 404);
+
+  await signInAs(ALICE);
+  for (const key of ["me", alice]) assert.deepEqual([(await kick(trip.id, key)).status, (await rows("trips")).length], [400, 1]);
+  assert.deepEqual((await rows("trip_invites")).map((i) => i.token), [token], "someone leaving keeps the link on");
+});
+
+test("deleting the trip or the owner's account ends its link", async () => {
+  const { trip, token } = await sharedTrip();
+  await signInAs(ALICE);
+  await remove(trip.id);
+  assert.deepEqual(await rows("trip_invites"), []);
+  const second = await aliceTrip();
+  await inviteOn(second.id);
+  await store.deleteAccountTrips("alice");
+  assert.deepEqual(await rows("trip_invites"), []);
+  assert.equal(await store.previewInvite(token), null);
+});
+
+test("every vote is counted past the database's 1000-row answers", async () => {
+  const trip = await aliceTrip();
+  const { token } = await (await inviteOn(trip.id)).json();
+  await store.joinTrip("bob", token);
+  const places = Array.from({ length: 600 }, (_, i) => ({ trip_id: trip.id, name: `Place ${i}` }));
+  const { data } = await mem.from("trip_places").insert(places).select();
+  await mem.from("place_ratings").insert(
+    data.flatMap((p) => ["alice", "bob"].map((uid) => ({ trip_id: trip.id, place_id: p.id, uid, rating: "want" })))
+  );
+  const { ratings } = await store.getTripPeople("alice", trip.id);
+  assert.equal(new Set(ratings.map((r) => `${r.placeId}:${r.uid}`)).size, 1200);
+  assert.equal(await store.getTripPeople("carol", trip.id), null);
 });

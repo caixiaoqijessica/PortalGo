@@ -50,7 +50,7 @@ degrades the result instead of failing it ([the ladder](observability.md#reliabi
 | Result cache (`result_cache`) and the lists it points to | Firestore | Keyed by canonical video URL; a popular video costs once |
 | Daily product counters (`metric_counters`), email leads (`leads`) | Firestore | Simple increments and one doc per person |
 | Run log (`generation_runs`), feedback, backlog, cost rates, share links | Supabase (Postgres) | Needs SQL: funnels, percentiles, joins |
-| Trips: `trips`, `trip_members`, `trip_sources`, `trip_places`, `place_ratings`, `trip_itineraries` ([decision 0003](decisions/0003-trips-platform.md)) | Supabase (Postgres) | Relational (members, places, votes, later expenses), and group scores and balances are queries. Server-only through the service key, keyed by the Firebase uid from the session; `lib/trips/store.ts` checks membership and role on every call. API routes under `/api/trips` (off unless `NEXT_PUBLIC_TRIPS_ENABLED`); no page uses them yet |
+| Trips: `trips`, `trip_members`, `trip_sources`, `trip_places`, `place_ratings`, `trip_itineraries`, `trip_invites` ([decision 0003](decisions/0003-trips-platform.md)) | Supabase (Postgres) | Relational (members, places, votes, later expenses), and group scores and balances are queries. Server-only through the service key, keyed by the Firebase uid from the session; `lib/trips/store.ts` checks membership and role on every call. API routes under `/api/trips` (off unless `NEXT_PUBLIC_TRIPS_ENABLED`); no page uses them yet |
 
 In **demo mode** (`docs/demo.md`) both stores are replaced by in-memory implementations of the same
 interfaces, seeded with synthetic data, so the whole system runs with no accounts. Nothing else changes.

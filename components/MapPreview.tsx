@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import dynamic from "next/dynamic";
 import type { Place } from "@/lib/types";
 import { hasGoogleMapsApiKey, getPlacesWithCoords } from "@/lib/map-utils";
@@ -39,6 +40,8 @@ type MapPreviewProps = {
   destination: string;
   highlightedPlaceId: string | null;
   onPinClick: (placeId: string) => void;
+  /** Join the places with a line, in list order. Off when the order means nothing. */
+  showRoute?: boolean;
 };
 
 export function MapPreview({
@@ -46,8 +49,10 @@ export function MapPreview({
   destination,
   highlightedPlaceId,
   onPinClick,
+  showRoute = true,
 }: MapPreviewProps) {
-  const placesWithCoords = getPlacesWithCoords(places);
+  // The same array while the places are the same, or the map would zoom back out on every render.
+  const placesWithCoords = useMemo(() => getPlacesWithCoords(places), [places]);
   const useGoogle = hasGoogleMapsApiKey();
 
   return (
@@ -68,6 +73,7 @@ export function MapPreview({
             destination={destination}
             highlightedPlaceId={highlightedPlaceId}
             onPinClick={onPinClick}
+            showRoute={showRoute}
           />
         ) : (
           <LeafletMapView
@@ -75,6 +81,7 @@ export function MapPreview({
             destination={destination}
             highlightedPlaceId={highlightedPlaceId}
             onPinClick={onPinClick}
+            showRoute={showRoute}
           />
         )}
       </div>

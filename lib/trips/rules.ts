@@ -17,6 +17,9 @@ export const MAX_LINKS_PER_ADD = 30;
 /** Video links on one trip, over all its "Add videos" steps. */
 export const MAX_SOURCES_PER_TRIP = 200;
 
+/** People on one trip, its owner included. */
+export const MAX_MEMBERS_PER_TRIP = 20;
+
 export const PACES: readonly TripPace[] = ["relaxed", "normal", "packed"];
 export const RATINGS: readonly PlaceRating[] = ["want", "maybe", "skip"];
 export const ROLES: readonly TripRole[] = ["owner", "editor", "viewer"];
@@ -25,7 +28,7 @@ export const ROLES: readonly TripRole[] = ["owner", "editor", "viewer"];
  * - view: open the trip and see everything in it;
  * - rate: give places want / maybe / skip;
  * - edit: add videos and places, change the details, plan the itinerary;
- * - manage: delete the trip (and, from phase 2, invite and remove members).
+ * - manage: delete the trip, invite people and remove them.
  */
 export type TripAction = "view" | "rate" | "edit" | "manage";
 

@@ -84,6 +84,13 @@ time.
 - An account holds up to **100** lists. Remove some to make room.
 - **Sign out** signs you out on this browser. **Sign out of all devices** signs you out everywhere.
 
+## Planning a trip with friends (being tried out)
+
+With an account you can start a **trip**, add up to 30 videos at a time and see all their places in one list. You can
+close the page while videos are processed. Mark each place **Want**, **Maybe** or **Skip**; **Top picks** shows what
+more people want than skip. To plan together, create an **invite link** and send it: anyone with it can join, add
+videos and vote. Turn it off when everyone is in. The owner can remove people or delete the trip; others can leave.
+
 ## If something is wrong
 
 Every result has three ways to tell us, and we read all of them:
@@ -135,6 +142,9 @@ still on the list.
   you joined and the lists you picked**, and nothing else about you (not your email). Search engines are asked not
   to list it. Turning it off, or deleting your account, takes it down at once. The download includes your profile
   settings.
+- **Trips:** the people on a trip see your name, your votes and the videos on it, never your email. Someone who has
+  the invite link sees the trip's name, destination and how many people are on it before joining. Leaving removes your
+  votes; deleting your account also deletes the trips you started.
 - **Videos:** we keep the link you submitted and what we found in it, to fix problems and to make the same
   video faster next time. Don't submit links you'd want to keep private.
 - **Usage:** we count visits and key steps (for example "list created") with Google Analytics. No emails or

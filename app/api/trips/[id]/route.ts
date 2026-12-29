@@ -7,13 +7,14 @@ import {
   saveFailed,
   SMALL_BODY_BYTES,
 } from "@/lib/trips/api";
-import { deleteTrip, getTrip, TRIP_NOT_FOUND, updateTrip } from "@/lib/trips/store";
+import { deleteTrip, TRIP_NOT_FOUND, updateTrip } from "@/lib/trips/store";
+import { openTrip } from "@/lib/trips/view";
 
 type Context = { params: Promise<{ id: string }> };
 
 /**
- * GET /api/trips/:id: the trip with its videos (and how each is getting on), its places and the
- * caller's own ratings. Members only; anyone else gets the same 404 as for a trip that doesn't exist.
+ * GET /api/trips/:id: the trip with its videos (and how each is getting on), its places, who is
+ * on it and how everyone voted. Members only; anyone else gets the same 404 as for a trip that doesn't exist.
  * Pages poll this while videos are processing.
  */
 export async function GET(request: Request, { params }: Context) {
@@ -22,7 +23,7 @@ export async function GET(request: Request, { params }: Context) {
 
   const { id } = await params;
   try {
-    const trip = await getTrip(guard.session.uid, id);
+    const trip = await openTrip(guard.session.uid, id);
     return trip ? jsonResponse({ trip }) : refusalResponse(TRIP_NOT_FOUND);
   } catch {
     return loadFailed();

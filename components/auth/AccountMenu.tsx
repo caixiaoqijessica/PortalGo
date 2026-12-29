@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { List, LogOut, UserRound } from "lucide-react";
+import { List, LogOut, Map as MapIcon, UserRound } from "lucide-react";
 import { markSignedOut, useSession } from "@/hooks/useSession";
 import { useDemoMode } from "@/hooks/useDemoMode";
 import { signOutOnServer } from "@/lib/auth/session-client";
 import { trackEvent } from "@/lib/analytics";
+import { tripsLinked } from "@/lib/trips/client-config";
 
 /**
  * The corner control on every public page: "Sign in" for visitors, an account menu for people who are
@@ -69,7 +70,7 @@ export function AccountMenu() {
     trackEvent("sign_out");
     markSignedOut();
     setOpen(false);
-    if (pathname.startsWith("/account")) router.push("/");
+    if (/^\/(account|trips)/.test(pathname)) router.push("/");
     else router.refresh();
   }
 
@@ -106,6 +107,16 @@ export function AccountMenu() {
           >
             <List className="h-4 w-4" aria-hidden /> My lists
           </Link>
+          {tripsLinked() && (
+            <Link
+              href="/trips"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 rounded-xl px-3 py-2 hover:bg-violet-50"
+            >
+              <MapIcon className="h-4 w-4" aria-hidden /> My trips
+            </Link>
+          )}
           <Link
             href="/account/profile"
             role="menuitem"

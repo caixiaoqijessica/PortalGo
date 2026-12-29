@@ -10,7 +10,7 @@
  *
  * Supported: from(t).select(cols, {count, head}) / insert / upsert(rows, {onConflict,
  * ignoreDuplicates}) / update / delete, filters eq, neq, gt, gte, lt, lte, in, is, then order,
- * limit, single, maybeSingle. Awaiting the builder runs it and returns { data, error, count } like
+ * limit, range, single, maybeSingle. Awaiting the builder runs it and returns { data, error, count } like
  * supabase-js does. Each call is applied whole or not at all, like one PostgREST request.
  */
 import { randomUUID } from "node:crypto";
@@ -49,6 +49,12 @@ const TABLES: Record<string, TableDef> = {
     key: ["trip_id", "uid"],
     uuid: ["trip_id"],
     unique: [{ columns: ["trip_id"], name: "trip_members_one_owner_idx", where: (r) => r.role === "owner" }],
+    references: [{ columns: ["trip_id"], table: "trips", refColumns: ["id"] }],
+  },
+  trip_invites: {
+    key: ["trip_id"],
+    uuid: ["trip_id"],
+    unique: [{ columns: ["token"], name: "trip_invites_token_key" }],
     references: [{ columns: ["trip_id"], table: "trips", refColumns: ["id"] }],
   },
   trip_sources: {
@@ -131,6 +137,9 @@ function withDefaults(table: string, input: Row, now: string): Row {
       break;
     case "trip_members":
       row.joined_at ??= now;
+      break;
+    case "trip_invites":
+      row.created_at ??= now;
       break;
     case "trip_sources":
       row.id ??= randomUUID();
@@ -262,8 +271,9 @@ class QueryBuilder implements PromiseLike<SupabaseResult> {
   private wantCount = false;
   private headOnly = false;
   private filters: Array<(row: Row) => boolean> = [];
-  private ordering: { column: string; ascending: boolean } | null = null;
+  private ordering: Array<{ column: string; ascending: boolean }> = [];
   private max: number | null = null;
+  private skip = 0;
   private singleMode: "one" | "maybe" | null = null;
   private conflictColumns: string[] | null = null;
   /** A filter value Postgres would refuse to parse (a non-uuid for a uuid column). */
@@ -345,11 +355,17 @@ class QueryBuilder implements PromiseLike<SupabaseResult> {
     return this.where((r) => (value === null ? r[column] == null : r[column] === value));
   }
   order(column: string, options?: { ascending?: boolean }) {
-    this.ordering = { column, ascending: options?.ascending ?? true };
+    this.ordering.push({ column, ascending: options?.ascending ?? true });
     return this;
   }
   limit(n: number) {
     this.max = n;
+    return this;
+  }
+  /** Rows `from` to `to`, both included, counted from 0. */
+  range(from: number, to: number) {
+    this.skip = from;
+    this.max = to - from + 1;
     return this;
   }
   maybeSingle() {
@@ -445,11 +461,16 @@ class QueryBuilder implements PromiseLike<SupabaseResult> {
     const count = this.wantCount ? matched.length : null;
     let rows = [...matched];
 
-    if (this.ordering) {
-      const { column, ascending } = this.ordering;
-      rows.sort((a, b) => (ascending ? 1 : -1) * compare(a[column], b[column]));
+    if (this.ordering.length > 0) {
+      rows.sort((a, b) => {
+        for (const { column, ascending } of this.ordering) {
+          const order = compare(a[column], b[column]);
+          if (order !== 0) return ascending ? order : -order;
+        }
+        return 0;
+      });
     }
-    if (this.max !== null) rows = rows.slice(0, this.max);
+    if (this.max !== null) rows = rows.slice(this.skip, this.skip + this.max);
     if (this.headOnly) return { data: null, error: null, count };
 
     const projected = rows.map((r) => project(r, this.columns));

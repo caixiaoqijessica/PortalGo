@@ -11,9 +11,10 @@
  * Adding videos only records them as queued. Processing them is the background runner's job
  * (workflows/import-trip-videos.ts); it hands each video's places to `savePlacesFromSource`.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin, isSupabaseAdminConfigured } from "../supabase/admin";
+import { isInviteToken } from "./invite-link";
 import { planMerge, type FoundPlace, type PlaceValues, type TripPlaceState } from "./merge";
 import {
   can,
@@ -21,12 +22,14 @@ import {
   checkTripFields,
   isRating,
   isRole,
+  MAX_MEMBERS_PER_TRIP,
   MAX_SOURCES_PER_TRIP,
   MAX_TRIPS_PER_ACCOUNT,
   type TripAction,
   type TripFieldCode,
 } from "./rules";
 import type {
+  InvitePreview,
   PlaceRating,
   TripDetail,
   TripFields,
@@ -43,6 +46,8 @@ export type TripErrorCode =
   | "FORBIDDEN"
   | "TRIP_LIMIT"
   | "SOURCE_LIMIT"
+  | "INVITE_NOT_FOUND"
+  | "TRIP_FULL"
   | "NO_LINKS"
   | "TOO_MANY_LINKS";
 
@@ -667,6 +672,185 @@ export async function setRating(
   if (error?.code === "23503") return notOnTrip;
   if (error) failed("rating_set", error);
   return { ok: true, rating };
+}
+
+// ---------------------------------------------------------------------------------------------
+// People
+
+export type TripPeople = {
+  members: Array<{ uid: string; role: TripRole }>;
+  ratings: Array<{ placeId: string; uid: string; rating: PlaceRating }>;
+};
+
+/** Rows PostgREST returns at most for one request (its default). */
+const PAGE = 1000;
+
+/** Who is on a trip, longest first, and every member's ratings; null unless the caller is a member. */
+export async function getTripPeople(uid: string, tripId: string): Promise<TripPeople | null> {
+  if (!(await roleOn(uid, tripId))) return null;
+  const [members, ratings] = await Promise.all([membersOf(tripId), allRatings(tripId)]);
+  return { members, ratings };
+}
+
+async function membersOf(tripId: string): Promise<TripPeople["members"]> {
+  const { data, error } = await db()
+    .from("trip_members")
+    .select("uid, role")
+    .eq("trip_id", tripId)
+    .order("joined_at")
+    .order("uid");
+  if (error) failed("members", error);
+  return ((data ?? []) as Array<{ uid: string; role: unknown }>).flatMap(({ uid, role }) =>
+    isRole(role) ? [{ uid, role }] : []
+  );
+}
+
+/** Twenty people and a long list pass one request's row limit, so read in pages. */
+async function allRatings(tripId: string): Promise<TripPeople["ratings"]> {
+  const all: TripPeople["ratings"] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db()
+      .from("place_ratings")
+      .select("place_id, uid, rating")
+      .eq("trip_id", tripId)
+      .order("place_id")
+      .order("uid")
+      .range(from, from + PAGE - 1);
+    if (error) failed("ratings", error);
+    const rows = (data ?? []) as Array<{ place_id: string; uid: string; rating: unknown }>;
+    for (const row of rows) {
+      if (isRating(row.rating)) all.push({ placeId: row.place_id, uid: row.uid, rating: row.rating });
+    }
+    if (rows.length < PAGE) return all;
+  }
+}
+
+export type InviteOutcome = { ok: true; token: string | null } | Refusal;
+
+async function inviteToken(tripId: string): Promise<string | null> {
+  const { data, error } = await db().from("trip_invites").select("token").eq("trip_id", tripId).maybeSingle();
+  if (error) failed("invite_read", error);
+  const token = (data as { token?: unknown } | null)?.token;
+  return isInviteToken(token) ? token : null;
+}
+
+/** The trip's invite link, or null when it has none. Owner only: whoever holds the link can join. */
+export async function getInvite(uid: string, tripId: string): Promise<InviteOutcome> {
+  const allowed = await access(uid, tripId, "manage");
+  return allowed.ok ? { ok: true, token: await inviteToken(tripId) } : allowed;
+}
+
+/** Turn the invite link on. A trip that already has one keeps it. Owner only. */
+export async function createInvite(uid: string, tripId: string, now: Date = new Date()): Promise<InviteOutcome> {
+  const allowed = await access(uid, tripId, "manage");
+  if (!allowed.ok) return allowed;
+  const { error } = await db()
+    .from("trip_invites")
+    .upsert(
+      { trip_id: tripId, token: randomBytes(16).toString("base64url"), created_at: now.toISOString() },
+      { onConflict: "trip_id", ignoreDuplicates: true }
+    );
+  if (error) failed("invite_create", error);
+  return { ok: true, token: await inviteToken(tripId) };
+}
+
+/** Turn the invite link off for good: a new link gets a new token. People already on the trip stay. Owner only. */
+export async function deleteInvite(uid: string, tripId: string): Promise<{ ok: true } | Refusal> {
+  const allowed = await access(uid, tripId, "manage");
+  if (!allowed.ok) return allowed;
+  const { error } = await db().from("trip_invites").delete().eq("trip_id", tripId);
+  if (error) failed("invite_delete", error);
+  return { ok: true };
+}
+
+/** The trip an invite link leads to. A link that was turned off is the same as one that never existed. */
+async function invitedTrip(token: string): Promise<string | null> {
+  if (!isInviteToken(token)) return null;
+  const { data, error } = await db().from("trip_invites").select("trip_id").eq("token", token).maybeSingle();
+  if (error) failed("invite_find", error);
+  return (data as { trip_id: string } | null)?.trip_id ?? null;
+}
+
+async function countMembers(tripId: string): Promise<number> {
+  const { count, error } = await db()
+    .from("trip_members")
+    .select("uid", { count: "exact", head: true })
+    .eq("trip_id", tripId);
+  if (error) failed("members_count", error);
+  return count ?? 0;
+}
+
+/** What anyone holding an invite link may see before joining: the trip's name and size, nothing in it. */
+export async function previewInvite(token: string): Promise<InvitePreview | null> {
+  const tripId = await invitedTrip(token);
+  if (!tripId) return null;
+  const [trip, members] = await Promise.all([
+    db().from("trips").select("name, destination").eq("id", tripId).maybeSingle(),
+    countMembers(tripId),
+  ]);
+  if (trip.error) failed("invite_trip", trip.error);
+  const row = trip.data as { name: string; destination: string | null } | null;
+  return row ? { name: row.name, destination: row.destination ?? null, members } : null;
+}
+
+export type JoinOutcome = { ok: true; tripId: string; joined: boolean } | Refusal;
+
+/**
+ * Join the trip an invite link leads to, as an editor: friends add videos and vote like the owner.
+ * Someone already on the trip keeps the role they have.
+ */
+export async function joinTrip(uid: string, token: string, now: Date = new Date()): Promise<JoinOutcome> {
+  const tripId = await invitedTrip(token);
+  if (!tripId) {
+    return refuse("INVITE_NOT_FOUND", "This invite link isn't working. Ask the person who sent it for a new one.");
+  }
+  if (await roleOn(uid, tripId)) return { ok: true, tripId, joined: false };
+  // A soft limit, like the trips one: two people joining at the same instant can pass it together.
+  if ((await countMembers(tripId)) >= MAX_MEMBERS_PER_TRIP) {
+    return refuse("TRIP_FULL", `This trip already has ${MAX_MEMBERS_PER_TRIP} people, the most a trip can have.`);
+  }
+  const { error } = await db()
+    .from("trip_members")
+    .insert({ trip_id: tripId, uid, role: "editor", joined_at: now.toISOString() });
+  // Joined twice at once: they are on the trip, which is what they asked for.
+  if (error?.code === "23505") return { ok: true, tripId, joined: false };
+  // The trip was deleted meanwhile.
+  if (error?.code === "23503") return NOT_FOUND;
+  if (error) failed("join", error);
+  return { ok: true, tripId, joined: true };
+}
+
+/**
+ * Take someone off a trip, with their votes; what they added stays. Anyone but the owner may take
+ * themselves off, and the owner may take off anyone else. `isTarget` picks the person by uid, so the
+ * caller never has to be shown one. Removing someone else also turns the invite link off, first, or
+ * they could walk straight back in.
+ */
+export async function removeMember(
+  uid: string,
+  tripId: string,
+  isTarget: (memberUid: string) => boolean
+): Promise<{ ok: true } | Refusal> {
+  const role = await roleOn(uid, tripId);
+  if (!role) return NOT_FOUND;
+  const self = isTarget(uid);
+  if (self && role === "owner") {
+    return refuse("BAD_REQUEST", "You own this trip, so you can't leave it. You can delete it instead.");
+  }
+  if (!self) {
+    const allowed = await access(uid, tripId, "manage");
+    if (!allowed.ok) return allowed;
+  }
+  const target = self ? uid : (await membersOf(tripId)).find((m) => isTarget(m.uid))?.uid;
+  if (!target) return refuse("NOT_FOUND", "That person isn't on this trip.");
+
+  if (!self) {
+    const off = await db().from("trip_invites").delete().eq("trip_id", tripId);
+    if (off.error) failed("member_invite", off.error);
+  }
+  const { error } = await db().from("trip_members").delete().eq("trip_id", tripId).eq("uid", target);
+  if (error) failed("member_remove", error);
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------------------------

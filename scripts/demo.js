@@ -42,6 +42,7 @@ Object.assign(env, {
   DEMO_MODE: "true",
   // Accounts on, using the in-memory sign-in ("Continue as demo user"); no Firebase project needed.
   NEXT_PUBLIC_ACCOUNTS_ENABLED: "true",
+  NEXT_PUBLIC_TRIPS_ENABLED: "true",
   // The research survey and its price points, so those pages have something to show.
   SURVEY_ENABLED: "true",
   PRICE_TEST_POINTS_USD: "3,5,8",

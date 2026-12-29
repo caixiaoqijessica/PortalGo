@@ -67,6 +67,26 @@ export type TripDetail = TripSummary & {
   myRatings: Record<string, PlaceRating>;
 };
 
+/** Someone on the trip, as the others see them. No uid and no email. */
+export type TripMember = {
+  /** Stands for the person on this trip only (lib/trips/view.ts). */
+  key: string;
+  /** The name they chose, if any. */
+  name: string | null;
+  role: TripRole;
+  you: boolean;
+};
+
+/** What the trip page shows: the trip, who is on it, and everyone's votes. */
+export type TripView = TripDetail & {
+  members: TripMember[];
+  /** place id -> member key -> rating. */
+  votes: Record<string, Record<string, PlaceRating>>;
+};
+
+/** What a person with an invite link sees before joining. */
+export type InvitePreview = { name: string; destination: string | null; members: number };
+
 /** What a person can change about a trip. Omitted fields stay as they are; null clears. */
 export type TripFields = {
   name: string;

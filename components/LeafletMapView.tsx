@@ -21,6 +21,7 @@ type LeafletMapViewProps = {
   destination: string;
   highlightedPlaceId: string | null;
   onPinClick: (placeId: string) => void;
+  showRoute: boolean;
 };
 
 const defaultIcon = L.icon({
@@ -88,6 +89,7 @@ export function LeafletMapView({
   destination,
   highlightedPlaceId,
   onPinClick,
+  showRoute,
 }: LeafletMapViewProps) {
   const center = getMapCenter(places, destination);
   const routePath = places.map((p) => [p.lat, p.lng] as [number, number]);
@@ -110,7 +112,7 @@ export function LeafletMapView({
         highlightedPlaceId={highlightedPlaceId}
       />
 
-      {routePath.length > 1 && (
+      {showRoute && routePath.length > 1 && (
         <Polyline
           positions={routePath}
           pathOptions={{ color: "#8b5cf6", weight: 3, opacity: 0.7 }}

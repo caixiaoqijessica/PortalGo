@@ -9,12 +9,13 @@
 import { accountsEnabled } from "../auth/config";
 import { isSupabaseAdminConfigured } from "../supabase/admin";
 
-const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
+/** "preview": everything works for whoever has the address, but nothing links to it (lib/trips/client-config.ts). */
+const ON_VALUES = new Set(["1", "true", "yes", "on", "preview"]);
 
 type Env = Record<string, string | undefined>;
 
 export function tripsEnabled(env: Env = process.env): boolean {
-  const flag = TRUE_VALUES.has((env.NEXT_PUBLIC_TRIPS_ENABLED ?? "").trim().toLowerCase());
+  const flag = ON_VALUES.has((env.NEXT_PUBLIC_TRIPS_ENABLED ?? "").trim().toLowerCase());
   return flag && accountsEnabled(env) && isSupabaseAdminConfigured();
 }
 

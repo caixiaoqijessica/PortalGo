@@ -12,7 +12,8 @@ export type Result<T> = ({ ok: true } & T) | Failure;
 
 const NETWORK_MESSAGE = "We couldn't reach PortalGo. Check your connection and try again.";
 
-async function request<T>(url: string, init?: RequestInit): Promise<Result<{ data: T }>> {
+/** One call to our own API, as a value. Also used by the trips calls (lib/trips/client.ts). */
+export async function request<T>(url: string, init?: RequestInit): Promise<Result<{ data: T }>> {
   let response: Response;
   try {
     response = await fetch(url, { cache: "no-store", ...init });

@@ -57,9 +57,17 @@ Firestore, server access only:
 
 Trips (decision 0003) live in Supabase Postgres instead, keyed by the same uid, server access only (row-level
 security on, no policies): `trips`, `trip_members`, `trip_sources`, `trip_places`, `place_ratings`,
-`trip_itineraries`. Schema and comments: `supabase/migrations/20261223000000_trips.sql`; access rules:
+`trip_itineraries`, `trip_invites`. Schema and comments: `supabase/migrations/20261223000000_trips.sql` and
+`20261229000000_trip_invites.sql`; access rules:
 `lib/trips/store.ts`. No emails or names are stored there. The API (`/api/trips/**`) is off unless
-`NEXT_PUBLIC_TRIPS_ENABLED` is on, and needs the same verified sign-in as saved lists; there is no trips page yet.
+`NEXT_PUBLIC_TRIPS_ENABLED` is on, and needs the same verified sign-in as saved lists; the pages
+are `/trips`, `/trips/{id}` and `/join/{token}`.
+
+**Trips with friends.** The owner can turn on one invite link per trip. Anyone signed in who opens it can join as an
+editor (add videos, vote), up to 20 people. Only the owner sees the link; turning it off is permanent for that
+link, and removing a person turns it off too, so they can't come back with it. Members see each other's display
+names and votes, never a uid or email: the browser gets a key per person that differs between trips
+(`lib/trips/view.ts`).
 
 A copy, not a pointer to the public share document: the share copy expires after 30 days and is visible to
 anyone with the link, so deleting an account must never touch it, and holding someone's link must give no way to
@@ -213,7 +221,7 @@ in Safari before relying on it.
 | `AUTH_EXCHANGES_PER_IP_HOUR` | Sign-in attempts per network per UTC hour (default 30; failed attempts count) |
 | `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Local testing only; ignored in production builds |
 | `FIREBASE_AUTH_PROXY` | Build-time, optional; see above |
-| `NEXT_PUBLIC_TRIPS_ENABLED` | `true` switches the trips API on (default off; needs accounts on and the Supabase service key) |
+| `NEXT_PUBLIC_TRIPS_ENABLED` | `true` switches trips on; `preview` does too, but the site doesn't link to `/trips` (default off; needs accounts on and the Supabase service key) |
 | `TRIPS_WRITES_PER_HOUR` | Trips started plus batches of videos added, per account per UTC hour (default 60; fails closed) |
 
 ## Operating it

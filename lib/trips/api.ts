@@ -39,6 +39,8 @@ const STATUS: Record<TripErrorCode, number> = {
   NOT_FOUND: 404,
   TRIP_LIMIT: 409,
   SOURCE_LIMIT: 409,
+  INVITE_NOT_FOUND: 404,
+  TRIP_FULL: 409,
 };
 
 export function refusalResponse(refusal: Refusal): Response {

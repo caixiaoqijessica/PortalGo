@@ -6,6 +6,12 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Trips page** (decision 0003; off by default). `/trips` lists and starts trips; `/trips/{id}` adds videos, shows
+  all their places in one list and on a map, and takes a want, maybe or skip from each person. The owner can invite
+  friends with a link (`/join/{token}`, one per trip, up to 20 people), turn it off and remove people. Members see
+  names and votes, never emails. New table `trip_invites` (`supabase/migrations/20261229000000_trip_invites.sql`),
+  routes under `/api/trips/:id/invite`, `/api/trips/:id/members/:key` and `/api/trips/join`.
+  `NEXT_PUBLIC_TRIPS_ENABLED=preview` turns trips on without linking to them. The demo has two sample trips.
 - **Day plans in accounts and on share links.** A plan is kept with a list that is in an account and opens on the
   person's other devices; the newest version wins. A share link can show it ("Include my day plan and its dates");
   existing links don't until the owner turns it on. Visitors can change a shared plan for themselves, and saving the

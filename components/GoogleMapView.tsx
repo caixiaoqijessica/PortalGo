@@ -19,6 +19,7 @@ type GoogleMapViewProps = {
   destination: string;
   highlightedPlaceId: string | null;
   onPinClick: (placeId: string) => void;
+  showRoute: boolean;
 };
 
 function FitBounds({ places }: { places: PlaceWithCoords[] }) {
@@ -76,6 +77,7 @@ function MapContent({
   destination,
   highlightedPlaceId,
   onPinClick,
+  showRoute,
 }: GoogleMapViewProps) {
   const center = getMapCenter(places, destination);
   const routePath = places.map((p) => ({ lat: p.lat, lng: p.lng }));
@@ -96,7 +98,7 @@ function MapContent({
         highlightedPlaceId={highlightedPlaceId}
       />
 
-      {routePath.length > 1 && (
+      {showRoute && routePath.length > 1 && (
         <Polyline
           path={routePath}
           strokeColor="#8b5cf6"

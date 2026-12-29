@@ -158,8 +158,8 @@ real links, and sample output is always labelled "Demo data" in the UI.
 - **Public profiles** (`/u/{handle}`) list some of a person's share links. Counters: `profile_published` (a
   profile went from off to on) and `profile_opened` (a profile page was served). Showing an unshared list on a
   profile shares it, so it also counts as `list_shared`. Design: `docs/accounts.md` → Profiles.
-- **Trips** (decision 0003; API only so far). Counters: `trip_created` and `trip_videos_added` (a batch added at
-  least one new video). Store failures are logged as `trips_store_failed` with the operation and the database's
+- **Trips** (decision 0003). Counters: `trip_created`, `trip_videos_added` (a batch added at least one new video),
+  `trip_invite_created` and `trip_joined`. Store failures are logged as `trips_store_failed` with the operation and the database's
   error code only.
 
 ## What a run record contains
@@ -351,6 +351,7 @@ ever included.**
 | `share_link_copied` | A link was copied or sent through the phone's share sheet | `method` (`copy` / `native`), `kind` |
 | `share_name_toggled` / `share_plan_toggled` / `share_stopped` | "Show my name" changed / "Include my day plan" changed / a link was turned off | `on` |
 | `shared_list_saved` | Someone saved a list from a share link to their account | `source` |
+| `trip_started` / `trip_videos_submitted` / `trip_place_voted` / `trip_invite_copied` / `trip_invite_accepted` | Planning a trip (only when trips are on) | `count` (videos), `rating` (`want` / `maybe` / `skip`) |
 | `profile_viewed` | A public profile was opened | `lists_count` |
 | `profile_saved` | The owner saved profile settings or turned the profile on or off | `public`, `has_name`, `has_bio` |
 | `profile_list_toggled` | A list was put on or taken off the profile | `on`, `newly_shared` |

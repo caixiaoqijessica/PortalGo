@@ -712,6 +712,57 @@ export function buildIncident(nowDate: Date, seed = 77): Row[] {
   return runs;
 }
 
+/**
+ * Two trips for the demo traveller (lib/trips): one planned with friends who have already voted, and a
+ * friend's trip to join through its invite link, /join/demo-invite-to-lisbon_.
+ */
+function loadDemoTrips(db: MemoryFirestore, supabase: MemorySupabase): void {
+  const [paris, lisbon] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
+  const place = (n: number) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`;
+  const video = (n: number) => `00000000-0000-4000-8000-0000000002${String(n).padStart(2, "0")}`;
+  const me = "demo-traveller";
+
+  for (const [uid, displayName] of [["demo-maya", "Maya"], ["demo-leo", "Leo"]]) {
+    db.docs.set(`users/${uid}`, { displayName, email: null, providers: [], lists: [] });
+  }
+  supabase.load("trips", [
+    { id: paris, owner_uid: me, name: "Paris with friends", destination: "Paris, France", start_date: "2027-05-01", day_count: 4 },
+    { id: lisbon, owner_uid: "demo-maya", name: "Lisbon long weekend", destination: "Lisbon, Portugal", day_count: 3 },
+  ]);
+  supabase.load("trip_members", [
+    { trip_id: paris, uid: me, role: "owner", joined_at: "2026-12-01T10:00:00.000Z" },
+    { trip_id: paris, uid: "demo-maya", role: "editor", joined_at: "2026-12-02T10:00:00.000Z" },
+    { trip_id: paris, uid: "demo-leo", role: "editor", joined_at: "2026-12-03T10:00:00.000Z" },
+    { trip_id: lisbon, uid: "demo-maya", role: "owner", joined_at: "2026-12-01T10:00:00.000Z" },
+  ]);
+  supabase.load("trip_invites", [{ trip_id: lisbon, token: "demo-invite-to-lisbon_" }]);
+  const link = (n: number) => `https://www.tiktok.com/@demo/video/700000000000000000${n}`;
+  supabase.load(
+    "trip_sources",
+    [1, 2, 3].map((n) => ({
+      id: video(n), trip_id: paris, added_by: me, url: link(n), video_key: `tiktok:700000000000000000${n}`, platform: "tiktok",
+      ...(n === 3 ? { status: "failed", error_code: "NO_PLACES_FOUND" } : { status: "done", places_found: 3 }),
+    }))
+  );
+  const places: Array<[string, number, number, number[], Row]> = [
+    ["Louvre Museum", 48.8606, 2.3376, [1, 2], { rating: 4.7, openingHours: "9:00 AM – 6:00 PM", priceLabel: "€22", typicalDurationMinutes: 180, whyVisit: "The Mona Lisa and one of the largest art collections in the world." }],
+    ["Sainte-Chapelle", 48.8554, 2.345, [1], { rating: 4.7, openingHours: "9:00 AM – 5:00 PM", priceLabel: "€13", typicalDurationMinutes: 60, whyVisit: "Fifteen tall walls of medieval stained glass." }],
+    ["Canal Saint-Martin", 48.8709, 2.3655, [2], { rating: 4.5, priceLabel: "Free", typicalDurationMinutes: 90, whyVisit: "Iron footbridges, cafés and picnics by the water." }],
+    ["Le Marais", 48.8575, 2.3594, [1, 2], { rating: 4.6, priceLabel: "Free", typicalDurationMinutes: 120, whyVisit: "Old streets full of small shops and falafel counters." }],
+  ];
+  supabase.load(
+    "trip_places",
+    places.map(([name, lat, lng, videos, details], i) => ({
+      id: place(i + 1), trip_id: paris, name, lat, lng, details, source_ids: videos.map(video),
+    }))
+  );
+  const ratings: Array<[string, number, string]> = [
+    ["demo-maya", 1, "want"], ["demo-maya", 2, "want"], ["demo-maya", 3, "skip"],
+    ["demo-leo", 1, "maybe"], ["demo-leo", 3, "skip"], ["demo-leo", 4, "want"],
+  ];
+  supabase.load("place_ratings", ratings.map(([uid, n, rating]) => ({ trip_id: paris, place_id: place(n), uid, rating })));
+}
+
 /** Put a generated data set into the in-memory stores. */
 export function loadDemoData(db: MemoryFirestore, supabase: MemorySupabase, data: DemoData): void {
   supabase.load("generation_runs", data.runs);
@@ -719,4 +770,5 @@ export function loadDemoData(db: MemoryFirestore, supabase: MemorySupabase, data
   supabase.load("backlog_items", data.backlog);
   supabase.load("api_cost_rates", data.costRates);
   for (const [path, doc] of data.docs) db.docs.set(path, doc);
+  loadDemoTrips(db, supabase);
 }
