@@ -14,6 +14,7 @@ export type PublicAuthEnv = {
   NEXT_PUBLIC_FIREBASE_PROJECT_ID?: string;
   NEXT_PUBLIC_FIREBASE_APP_ID?: string;
   NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST?: string;
+  NEXT_PUBLIC_APPLE_SIGN_IN?: string;
 };
 
 export function publicAuthEnv(): PublicAuthEnv {
@@ -24,6 +25,7 @@ export function publicAuthEnv(): PublicAuthEnv {
     NEXT_PUBLIC_FIREBASE_PROJECT_ID: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
     NEXT_PUBLIC_FIREBASE_APP_ID: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
     NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST,
+    NEXT_PUBLIC_APPLE_SIGN_IN: process.env.NEXT_PUBLIC_APPLE_SIGN_IN,
   };
 }
 
@@ -32,6 +34,11 @@ const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 /** Is the account feature switched on in this build? (The server also needs a backend; see lib/auth/config.ts.) */
 export function accountsFlagOn(env: PublicAuthEnv = publicAuthEnv()): boolean {
   return TRUE_VALUES.has((env.NEXT_PUBLIC_ACCOUNTS_ENABLED ?? "").trim().toLowerCase());
+}
+
+/** Apple sign-in needs a paid Apple Developer membership, so its button shows only when switched on. */
+export function appleSignInOn(env: PublicAuthEnv = publicAuthEnv()): boolean {
+  return TRUE_VALUES.has((env.NEXT_PUBLIC_APPLE_SIGN_IN ?? "").trim().toLowerCase());
 }
 
 export type FirebaseClientConfig = {

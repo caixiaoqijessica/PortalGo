@@ -18,6 +18,7 @@ import {
   signUpWithPassword,
   type SocialProvider,
 } from "@/components/auth/firebase-actions";
+import { appleSignInOn } from "@/lib/auth/client-config";
 import { firebaseErrorCode, firebaseErrorMessage } from "@/lib/auth/errors";
 import { safeNextPath } from "@/lib/auth/next-path";
 import {
@@ -272,14 +273,16 @@ function SignInView() {
                   >
                     <GoogleMark /> {busy === "google" ? "Opening Google…" : "Continue with Google"}
                   </button>
-                  <button
-                    type="button"
-                    disabled={working}
-                    onClick={social("apple")}
-                    className="btn-secondary w-full rounded-full px-6 py-3 flex items-center justify-center gap-3 disabled:opacity-60"
-                  >
-                    <AppleMark /> {busy === "apple" ? "Opening Apple…" : "Continue with Apple"}
-                  </button>
+                  {appleSignInOn() && (
+                    <button
+                      type="button"
+                      disabled={working}
+                      onClick={social("apple")}
+                      className="btn-secondary w-full rounded-full px-6 py-3 flex items-center justify-center gap-3 disabled:opacity-60"
+                    >
+                      <AppleMark /> {busy === "apple" ? "Opening Apple…" : "Continue with Apple"}
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-3 text-xs text-violet-500" aria-hidden>

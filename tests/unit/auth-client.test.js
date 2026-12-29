@@ -152,3 +152,9 @@ test("signOutOnServer and fetchMe never throw", async () => {
   global.fetch = async () => json({}, 500);
   assert.equal(await sessionClient.fetchMe(), null);
 });
+
+test("Apple sign-in stays hidden until it is switched on", () => {
+  assert.equal(clientConfig.appleSignInOn({}), false);
+  assert.equal(clientConfig.appleSignInOn({ NEXT_PUBLIC_APPLE_SIGN_IN: "false" }), false);
+  assert.equal(clientConfig.appleSignInOn({ NEXT_PUBLIC_APPLE_SIGN_IN: "true" }), true);
+});

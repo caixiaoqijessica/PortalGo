@@ -152,7 +152,8 @@ These are in the Firebase and Apple consoles, so they cannot be done from the co
    `NEXT_PUBLIC_ACCOUNTS_ENABLED=true`.
 2. **Authentication → Sign-in method:** enable *Email/Password* (and its *Email link* option), *Google*, *Apple*.
 3. **Apple** needs an Apple Developer Program membership (paid), a Services ID, a key, and the return URL
-   Firebase shows you. Skip Apple, and remove the button, if you don't want that cost yet.
+   Firebase shows you. The button is hidden until `NEXT_PUBLIC_APPLE_SIGN_IN=true`, so skip Apple if you don't
+   want that cost yet.
 4. **Authentication → Settings:**
    - *Authorized domains*: your production domain (and a stable staging domain). **Wildcards are not allowed**,
      so Google and Apple sign-in will not work on per-pull-request Vercel preview URLs. Email methods do.
@@ -202,6 +203,7 @@ in Safari before relying on it.
 |---|---|
 | `NEXT_PUBLIC_ACCOUNTS_ENABLED` | `true` switches accounts on (default off) |
 | `NEXT_PUBLIC_FIREBASE_API_KEY`, `_AUTH_DOMAIN`, `_PROJECT_ID`, `_APP_ID` | The Firebase web app config. Public by design |
+| `NEXT_PUBLIC_APPLE_SIGN_IN` | `true` shows "Continue with Apple" (default hidden; needs the Apple setup above) |
 | `AUTH_SESSION_DAYS` | Sign-in lifetime, 1–14 (default 7) |
 | `AUTH_EXCHANGES_PER_IP_HOUR` | Sign-in attempts per network per UTC hour (default 30; failed attempts count) |
 | `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Local testing only; ignored in production builds |
