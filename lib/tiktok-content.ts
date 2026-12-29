@@ -1,3 +1,4 @@
+import { truncateText } from "./truncate-text";
 import type { ProgressReporter } from "./generation-progress";
 import { needsVisionFallback } from "./vision-fallback";
 import { recordIssue } from "./observability/record";
@@ -312,7 +313,7 @@ export async function fetchTikTokContent(
     message: "Caption loaded",
     progress: 18,
     detail: description
-      ? `${description.slice(0, 80)}${description.length > 80 ? "…" : ""}`
+      ? truncateText(description, 80)
       : "Using video title",
   });
 

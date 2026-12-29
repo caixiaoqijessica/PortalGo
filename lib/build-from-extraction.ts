@@ -133,8 +133,10 @@ async function buildPlaces(
       subProgress: { current: i + 1, total },
     });
 
+    // The list keeps the creator's name; Google finds a translated one better by its usual name.
+    const lookupName = extracted.searchName ?? extracted.name;
     let coords = await timeStage("geocode", () =>
-      geocodePlaceName(extracted.name, destination)
+      geocodePlaceName(lookupName, destination)
     );
 
     const videoWhyVisit =
@@ -160,7 +162,7 @@ async function buildPlaces(
     const found =
       near || destLabel
         ? await timeStage("enrich", () =>
-            fetchGooglePlaceDetails(extracted.name, near, destLabel, videoWhyVisit)
+            fetchGooglePlaceDetails(lookupName, near, destLabel, videoWhyVisit)
           )
         : null;
 

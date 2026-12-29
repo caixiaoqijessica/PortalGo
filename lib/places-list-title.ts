@@ -1,4 +1,5 @@
 import type { Itinerary } from "./types";
+import { truncateText } from "./truncate-text";
 
 const MAX_VIDEO_TITLE_LENGTH = 100;
 
@@ -11,12 +12,6 @@ export function isUnknownLocation(value?: string): boolean {
   const trimmed = value?.trim();
   if (!trimmed) return true;
   return UNKNOWN_LOCATION_PATTERN.test(trimmed);
-}
-
-function truncateTitle(title: string, maxLength: number): string {
-  const trimmed = title.trim();
-  if (trimmed.length <= maxLength) return trimmed;
-  return `${trimmed.slice(0, maxLength - 1).trimEnd()}…`;
 }
 
 function isUsableTitle(title?: string): boolean {
@@ -51,11 +46,11 @@ export function formatPlacesListTitle({
   extractionTitle,
 }: PlacesListTitleInput): string {
   if (isUsableTitle(videoTitle)) {
-    return truncateTitle(videoTitle!, MAX_VIDEO_TITLE_LENGTH);
+    return truncateText(videoTitle!, MAX_VIDEO_TITLE_LENGTH);
   }
 
   if (isUsableTitle(extractionTitle)) {
-    return truncateTitle(extractionTitle!, MAX_VIDEO_TITLE_LENGTH);
+    return truncateText(extractionTitle!, MAX_VIDEO_TITLE_LENGTH);
   }
 
   return formatCountTitle(placeCount, destination);

@@ -10,6 +10,8 @@ import {
 
 export type ExtractedPlace = {
   name: string;
+  /** The name Google Maps lists the place under, when the source uses a translation of it. For lookups only. */
+  searchName?: string;
   confidence: number;
   whyVisit?: string;
   evidence?: string;
@@ -64,6 +66,7 @@ Return ONLY valid JSON:
   "places": [
     {
       "name": "Exact real venue name from source text",
+      "searchName": "",
       "confidence": 90,
       "whyVisit": "1-2 sentence highlight: why visit this place, grounded in source context",
       "evidence": "Exact quote or phrase from source text that names this place",
@@ -80,6 +83,7 @@ CRITICAL RULES — NO HALLUCINATION:
 - NEVER invent placeholder names like "Bar A", "Place 1", "Venue B", or generic labels.
 - NEVER guess famous attractions unless they are explicitly named in the source text.
 - If the source mentions "5 bars" but only names 3, return ONLY those 3 — do not invent the other 2.
+- "searchName" is for looking the place up. Fill it ONLY when the source translates the name into a language that is neither English nor local to the place: then give the place's usual English name (e.g. name "Museu do Louvre", searchName "Louvre Museum"). Otherwise, or if unsure, use "".
 - "evidence" must be a direct substring or close quote from the source proving the place name.
 - "order" is 1-based position as listed in the source (caption order, numbered list, etc.).
 - Set confidence 90+ only when the full name appears clearly; 70–89 for partial but clear mentions; below 70 omit the place.
@@ -212,6 +216,9 @@ function normalizeExtraction(
         ),
         order: Number(item.order) || index + 1,
       };
+      if (typeof item.searchName === "string" && item.searchName.trim()) {
+        place.searchName = item.searchName.trim();
+      }
       if (item.whyVisit?.trim()) place.whyVisit = item.whyVisit.trim();
       if (item.evidence?.trim()) place.evidence = item.evidence.trim();
       return place;

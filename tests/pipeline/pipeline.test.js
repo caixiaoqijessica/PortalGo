@@ -258,6 +258,44 @@ test("keeps Google's place id on each place it finds, so a trip can merge places
   assert.equal("googlePlaceId" in byName["Pastéis de Belém"].details, false);
 });
 
+test("a name the creator translated is looked up by its usual name, and shown as the creator wrote it", async () => {
+  process.env.ZHIPU_API_KEY = "test-key";
+  process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY = "fake-maps-key";
+  process.env.GOOGLE_PLACES_API_KEY = "fake-places-key";
+  const asked = [];
+  stubFetch((url, init) => {
+    if (url.includes("youtube.com/oembed")) return json({ title: "Seul: Museu da Guerra e Bukchon Hanok Village", author_name: "creator" });
+    if (url.includes("open.bigmodel.cn")) {
+      return json({ choices: [{ message: { content: JSON.stringify({
+        destination: "Seoul", country: "South Korea", title: "Seul", days: [],
+        places: [
+          { name: "Museu da Guerra", searchName: "War Memorial of Korea", confidence: 95, whyVisit: "Conta a guerra com aviões e tanques.", evidence: "Museu da Guerra", order: 1 },
+          { name: "Bukchon Hanok Village", searchName: "", confidence: 95, whyVisit: "Casas tradicionais numa colina.", evidence: "Bukchon Hanok Village", order: 2 },
+        ],
+      }) } }] });
+    }
+    if (url.includes("maps.googleapis.com/maps/api/geocode")) {
+      asked.push(new URL(url).searchParams.get("address"));
+      return json({ status: "OK", results: [{ geometry: { location: { lat: 37.53, lng: 126.97 } } }] });
+    }
+    if (url.includes("places.googleapis.com")) {
+      const { textQuery } = JSON.parse(String(init.body));
+      asked.push(textQuery);
+      return json({ places: [{ id: textQuery, displayName: { text: textQuery.split(",")[0] } }] });
+    }
+    return new Response(`unexpected ${url}`, { status: 500 });
+  });
+
+  const { result, error } = await run("https://www.youtube.com/shorts/seul1");
+
+  assert.equal(error, null, `pipeline should finish: ${error && error.message}`);
+  assert.deepEqual(result.places.map((p) => p.name), ["Museu da Guerra", "Bukchon Hanok Village"]);
+  assert.deepEqual(asked, [
+    "War Memorial of Korea, Seoul", "War Memorial of Korea, Seoul",
+    "Bukchon Hanok Village, Seoul", "Bukchon Hanok Village, Seoul",
+  ]);
+});
+
 test("server calls use the server Google key; photo links shown to visitors carry only the browser key", async () => {
   process.env.ZHIPU_API_KEY = "test-key";
   process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY = "browser-key-locked-to-site";

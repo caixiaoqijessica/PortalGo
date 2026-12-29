@@ -163,6 +163,9 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 - **Wrong places for day trips.** "Nami Island" in a Seoul video matched an office in Seoul, and "DMZ" a travel agency.
   Google's answers are now checked by name and type, and a poor match is searched for again without the city
   (`lib/place-match.ts`; at most one extra search per place). Closed-down places say so instead of showing no hours.
+- **Translated place names.** "Museu da Guerra das Coreias" matched Korea's National Museum. The AI now also gives the
+  usual English name when a creator translated it; lookups use that, and the list keeps the creator's wording.
+- **Long titles** are no longer cut through the middle of an emoji (`lib/truncate-text.ts`).
 - **Long lists timed out.** The AI call gets up to 90 s instead of 45 s, within the run's time limit. Captions with a
   numbered or day-by-day list in one paragraph no longer trigger the slow reading of on-screen text.
 - **Visit lengths** cover many more kinds of place, use Google's main type for the place, and read "About 1h 30m",
