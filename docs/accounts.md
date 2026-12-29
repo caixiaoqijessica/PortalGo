@@ -17,6 +17,7 @@ account deletion. Design record: [decision 0001](decisions/0001-user-accounts.md
 | **My lists** (`/account`) | Open, share or remove a list; see whether the profile is on; download all data as JSON; sign out of all devices; delete the account |
 | **Public profile** (`/u/{handle}`) | Off until the person turns it on, in **Profile** (`/account/profile`): a handle, a display name, a one-line bio and the shared lists they pick. Anyone with the link can open it; nothing lists or indexes it. See [Profiles](#profiles) |
 | **Share a list** | **Share** on a list (or on My lists) makes a link, `/s/{shareId}`, that works until the owner stops sharing it. Optionally it shows the owner's display name ("Shared by Sam"). See [Sharing](#sharing) |
+| **Day plans** | A plan made with **Plan my days** is kept with the list once the list is in the account, and opens on the person's other devices. A share link can show it. See [Sharing](#sharing) |
 | **Save a shared list** | Whoever opens a share link can keep it: signed in, with **Save to my account** (a copy labelled "Shared with you"); otherwise it stays in their browser and is offered to their account when they sign in |
 | **Quota** | A verified account uses the same per-email daily counter as a typed email, so signing in does not double anyone's allowance. The IP limit and the global budget still apply |
 | **Email gate** | Signed-in people (verified email) skip it, and are in neither arm of the email-gate experiment |
@@ -49,9 +50,9 @@ Firestore, server access only:
 
 | Document | Holds |
 |---|---|
-| `users/{uid}` | verified email, sign-in methods, created / last sign-in, optional `displayName`, optional `profile` (`handle`, `bio`, `public`), and an index of saved lists (title, destination, count, date, and `shareId` / `showName` / `onProfile` while shared, `from: "shared"` for a copy saved from someone's link; max 100) |
-| `saved_lists/{uid}_{listId}` | a private **copy** of one saved list. `extractionDebug` (raw caption text) is not kept |
-| `shares/{shareId}` | a share link: `ownerUid`, `listId`, `showName`, `createdAt`. **No content**: it points at the owner's copy |
+| `users/{uid}` | verified email, sign-in methods, created / last sign-in, optional `displayName`, optional `profile` (`handle`, `bio`, `public`), and an index of saved lists (title, destination, count, date, and `shareId` / `showName` / `showPlan` / `onProfile` while shared, `hasPlan` when a day plan is stored, `from: "shared"` for a copy saved from someone's link; max 100) |
+| `saved_lists/{uid}_{listId}` | a private **copy** of one saved list. `extractionDebug` (raw caption text) is not kept. `plan` is the list's day plan (JSON: options, place ids per day, day names, `updatedAt`), if there is one; the newest one sent wins (`lib/accounts/plans.ts`) |
+| `shares/{shareId}` | a share link: `ownerUid`, `listId`, `showName`, `showPlan`, `createdAt`. **No content**: it points at the owner's copy |
 | `handles/{handle}` | a claimed profile handle: `uid`, `createdAt`. Binding only while that account's `profile.handle` names it |
 
 Trips (decision 0003) live in Supabase Postgres instead, keyed by the same uid, server access only (row-level
@@ -86,6 +87,9 @@ link** is different:
 - **Shows a name only by choice.** `sharedBy` is the owner's *current* display name, and only if they turned "Show my
   name" on for that link. Changing or clearing the name changes every link at once. Names are checked on the server:
   1–40 characters, no email address or web link, nothing invisible, and not "PortalGo".
+- **Shows the day plan only by choice**, because a plan says when someone is away. "Include my day plan and its dates"
+  is ticked for a new link when there is a plan, and off for links made before plans could be shared or made from the
+  profile page. While it is on, the link shows the owner's current plan, and saving the list copies it.
 - **Never reveals who the owner is** beyond that name: no uid, no email. Every "no" (never existed, stopped, list
   removed, account deleted) shows the same page, so a stranger can't tell which links were real. A store outage shows
   "try again", not "not found".

@@ -23,11 +23,13 @@
 import { deleteLeadByEmail, getFirestoreDb, getLeadByEmail } from "../firebase-admin";
 import { getItineraryById, isItineraryId } from "../cache/result-store";
 import { isDemoMode } from "../demo/mode";
+import type { SavedPlan } from "../plan-store";
 import type { Itinerary } from "../types";
 import type { AuthIdentity } from "../auth/server";
 import { MAX_CLAIM_IDS, MAX_SAVED_LISTS, isShareId } from "./limits";
 import { listRef, listsOf, shareRef, userRef, type ShareDoc, type UserDoc } from "./refs";
 import { deleteShareRecord, getSharedList } from "./shares";
+import { getPlan } from "./plans";
 import { getProfileSettings, releaseHandle } from "./profiles";
 import { deleteAccountTrips, exportAccountTrips } from "../trips/store";
 import type { TripDetail } from "../trips/types";
@@ -96,13 +98,14 @@ export async function getUserLists(uid: string): Promise<ListMeta[]> {
 
 /**
  * Save copies of these lists to the account, in one transaction. Idempotent per list id.
- * `fromShares` names the lists that came from someone else's share link (labelled "Shared with you").
+ * `fromShares` names the lists that came from someone else's share link (labelled "Shared with you");
+ * `plans` holds the day plans those links showed, which are copied along.
  */
 export async function saveListsForUser(
   identity: Pick<AuthIdentity, "uid" | "email" | "provider">,
   itineraries: Itinerary[],
   now: Date = new Date(),
-  options: { fromShares?: ReadonlySet<string> } = {}
+  options: { fromShares?: ReadonlySet<string>; plans?: ReadonlyMap<string, SavedPlan> } = {}
 ): Promise<SaveResult> {
   const ref = userRef(identity.uid);
   const iso = now.toISOString();
@@ -123,9 +126,15 @@ export async function saveListsForUser(
         result.rejectedFull.push(itinerary.id);
         continue;
       }
-      lists.push(metaOf(itinerary, now, options.fromShares?.has(itinerary.id) === true));
+      const plan = options.plans?.get(itinerary.id);
+      const meta = metaOf(itinerary, now, options.fromShares?.has(itinerary.id) === true);
+      lists.push(plan ? { ...meta, hasPlan: true } : meta);
       have.add(itinerary.id);
-      tx.set(listRef(identity.uid, itinerary.id), { payload: toStorable(itinerary), savedAt: iso });
+      tx.set(listRef(identity.uid, itinerary.id), {
+        payload: toStorable(itinerary),
+        savedAt: iso,
+        ...(plan ? { plan: JSON.stringify(plan) } : {}),
+      });
       result.saved.push(itinerary.id);
     }
 
@@ -161,6 +170,7 @@ export async function claimLists(
   const found: Itinerary[] = [];
   const notFound: string[] = [];
   const fromShares = new Set<string>();
+  const plans = new Map<string, SavedPlan>();
 
   // Sample data is never saved on a real deployment: it is not the person's, and it is labelled as a
   // sample. In demo mode EVERYTHING is sample data (and lives in memory), so saving it is what lets
@@ -184,10 +194,11 @@ export async function claimLists(
     if (!found.some((f) => f.id === itinerary.id)) {
       found.push(itinerary);
       fromShares.add(itinerary.id);
+      if (shared?.plan) plans.set(itinerary.id, shared.plan);
     }
   });
 
-  const result = await saveListsForUser(identity, found, now, { fromShares });
+  const result = await saveListsForUser(identity, found, now, { fromShares, plans });
   return { ...result, notFound };
 }
 
@@ -236,10 +247,12 @@ export type AccountExport = {
     displayName: string | null;
   };
   lists: Itinerary[];
+  /** The day plans kept with those lists. */
+  plans: Array<{ listId: string; plan: SavedPlan }>;
   /** The public profile's settings. */
   profile: ProfileSettings;
-  /** The lists this person shares by link, whether each link shows their name, and whether it is on their profile. */
-  shares: Array<{ shareId: string; listId: string; showName: boolean; onProfile: boolean; createdAt: string | null }>;
+  /** The lists this person shares by link, whether each link shows their name and day plan, and whether it is on their profile. */
+  shares: Array<{ shareId: string; listId: string; showName: boolean; showPlan: boolean; onProfile: boolean; createdAt: string | null }>;
   /** The email-lead record kept for this address (source, counts), if any. */
   lead: Record<string, unknown> | null;
   /** Every trip this person is a member of, with its videos, places and their own ratings. */
@@ -257,6 +270,14 @@ export async function exportAccountData(
   const lists = (await Promise.all(metas.map((m) => getSavedList(identity.uid, m.id)))).filter(
     (l): l is Itinerary => l !== null
   );
+  const plans = (
+    await Promise.all(
+      metas.map(async (m) => {
+        const found = await getPlan(identity.uid, m.id);
+        return found.ok && found.plan ? [{ listId: m.id, plan: found.plan }] : [];
+      })
+    )
+  ).flat();
   const shares = await Promise.all(
     metas
       .filter((m): m is ListMeta & { shareId: string } => isShareId(m.shareId))
@@ -267,6 +288,7 @@ export async function exportAccountData(
           shareId: m.shareId,
           listId: m.id,
           showName: share?.showName === true,
+          showPlan: share?.showPlan === true,
           onProfile: m.onProfile === true,
           createdAt: typeof share?.createdAt === "string" ? share.createdAt : null,
         };
@@ -283,6 +305,7 @@ export async function exportAccountData(
       displayName: typeof doc.displayName === "string" && doc.displayName ? doc.displayName : null,
     },
     lists,
+    plans,
     profile,
     shares,
     lead: identity.email ? await getLeadByEmail(identity.email) : null,

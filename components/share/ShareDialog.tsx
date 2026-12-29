@@ -9,7 +9,7 @@ import {
   fetchAccount,
   fetchMyLists,
   saveDisplayName,
-  setShareShowName,
+  setShareOptions,
   shareList,
   stopSharingList,
 } from "@/lib/accounts/client";
@@ -33,7 +33,7 @@ type Phase =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "ready" }
-  | { kind: "shared"; shareId: string; showName: boolean };
+  | { kind: "shared"; shareId: string; showName: boolean; showPlan: boolean };
 
 export function ShareDialog({
   target,
@@ -117,7 +117,7 @@ export function ShareDialog({
                 <Link href={target.signInHref} className="underline font-semibold">
                   Sign in
                 </Link>{" "}
-                to share a link that keeps working until you turn it off.
+                to share a link that keeps working until you turn it off, and can show your day plan.
               </p>
             )}
           </div>
@@ -148,6 +148,9 @@ function AccountShare({
   const [error, setError] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [wantName, setWantName] = useState(false);
+  const [hasPlan, setHasPlan] = useState(false);
+  /** On for a new link. A link that exists keeps its own setting. */
+  const [wantPlan, setWantPlan] = useState(true);
   const [confirmStop, setConfirmStop] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -175,8 +178,14 @@ function AccountShare({
       if (account.ok) setDisplayName(account.account.displayName);
 
       const meta = lists.lists.find((l) => l.id === listId);
+      setHasPlan(meta?.hasPlan === true);
       if (meta?.shareId) {
-        return setPhase({ kind: "shared", shareId: meta.shareId, showName: meta.showName === true });
+        return setPhase({
+          kind: "shared",
+          shareId: meta.shareId,
+          showName: meta.showName === true,
+          showPlan: meta.showPlan === true,
+        });
       }
       if (!meta) {
         // Only lists in the account can have a lasting link: add it first (normally it already is).
@@ -196,6 +205,10 @@ function AccountShare({
             message: "This list has expired on our servers, so it can't be shared. Make a new one from the video link.",
           });
         }
+        // Saving the list also saved the day plan this browser had for it.
+        const fresh = await fetchMyLists();
+        if (cancelled) return;
+        if (fresh.ok) setHasPlan(fresh.lists.find((l) => l.id === listId)?.hasPlan === true);
         onChanged?.();
       }
       setPhase({ kind: "ready" });
@@ -212,30 +225,30 @@ function AccountShare({
     setError(null);
     setNotice(null);
     const showName = wantName && Boolean(displayName);
-    const r = await shareList(listId, showName);
+    const r = await shareList(listId, { showName, showPlan: hasPlan && wantPlan });
     setBusy(false);
     if (!r.ok) return setError(r.message);
-    trackEvent("share_link_created", { show_name: r.share.showName });
+    trackEvent("share_link_created", { show_name: r.share.showName, show_plan: r.share.showPlan });
     pendingFocus.current = "link";
-    setPhase({ kind: "shared", shareId: r.share.shareId, showName: r.share.showName });
+    setPhase({ kind: "shared", ...r.share });
     onChanged?.();
   }
 
-  async function toggleName(next: boolean) {
-    if (phase.kind !== "shared") return setWantName(next);
+  async function toggle(option: "showName" | "showPlan", next: boolean) {
+    if (phase.kind !== "shared") return option === "showName" ? setWantName(next) : setWantPlan(next);
     setBusy(true);
     setError(null);
-    const r = await setShareShowName(listId, next);
+    const r = await setShareOptions(listId, { [option]: next });
     setBusy(false);
     if (!r.ok) return setError(r.message);
-    trackEvent("share_name_toggled", { on: r.share.showName });
-    setPhase({ kind: "shared", shareId: r.share.shareId, showName: r.share.showName });
+    trackEvent(option === "showName" ? "share_name_toggled" : "share_plan_toggled", { on: r.share[option] });
+    setPhase({ kind: "shared", ...r.share });
     onChanged?.();
   }
 
   async function stop() {
     if (phase.kind !== "shared") return;
-    const hadName = phase.showName;
+    const { showName: hadName, showPlan: hadPlan } = phase;
     setBusy(true);
     setError(null);
     const r = await stopSharingList(listId);
@@ -246,8 +259,9 @@ function AccountShare({
       return setError(r.message);
     }
     trackEvent("share_stopped");
-    // A new link starts with the same name choice the old one had.
+    // A new link starts with the same choices the old one had.
     setWantName(hadName);
+    setWantPlan(hadPlan);
     setNotice("Sharing stopped. The old link no longer works.");
     pendingFocus.current = "notice";
     setPhase({ kind: "ready" });
@@ -294,13 +308,26 @@ function AccountShare({
         displayName={displayName}
         showName={showName}
         disabled={busy}
-        onToggle={(next) => void toggleName(next)}
+        onToggle={(next) => void toggle("showName", next)}
         onSaved={(name) => {
           setDisplayName(name);
           // Someone who just added a name to show it means to show it.
           if (name && !shared) setWantName(true);
         }}
       />
+
+      {hasPlan && (
+        <label className="flex items-center gap-2 text-sm text-violet-900">
+          <input
+            type="checkbox"
+            className="h-4 w-4 shrink-0"
+            checked={shared ? phase.showPlan : wantPlan}
+            disabled={busy}
+            onChange={(e) => void toggle("showPlan", e.target.checked)}
+          />
+          Include my day plan and its dates
+        </label>
+      )}
 
       {!shared && (
         <button

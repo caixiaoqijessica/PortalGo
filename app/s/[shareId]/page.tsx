@@ -54,5 +54,5 @@ export default async function SharedListPage({ params }: Props) {
 
   // Counting must never slow down or break the page.
   after(() => bumpMetric("shared_list_opened").catch(() => undefined));
-  return <SharedListView shareId={shareId} itinerary={found.itinerary} sharedBy={found.sharedBy} />;
+  return <SharedListView shareId={shareId} itinerary={found.itinerary} sharedBy={found.sharedBy} plan={found.plan} />;
 }

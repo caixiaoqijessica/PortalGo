@@ -8,6 +8,7 @@ const out = require("../helpers/paths").OUT;
 const client = require(path.join(out, "lib/accounts/client.js"));
 const { MAX_CLAIM_IDS } = require(path.join(out, "lib/accounts/limits.js"));
 
+global.window = new EventTarget(); // the client tells the page which lists were saved
 const realFetch = global.fetch;
 afterEach(() => { global.fetch = realFetch; });
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -26,6 +27,31 @@ test("claimLists sends at most 50 ids per request, de-duplicated, and merges the
   assert.deepEqual(sent.map((s) => s.length), [MAX_CLAIM_IDS, MAX_CLAIM_IDS, 5]);
   assert.equal(r.result.saved.length, 60);
   assert.equal(r.result.notFound.length, 45);
+});
+
+test("a day plan made before the list was saved goes to the account with it", async () => {
+  const plan = { options: { days: 1, pace: "normal", startDate: null }, days: [["a"]], notes: [null], updatedAt: "2026-12-01T00:00:00.000Z" };
+  const localStorage = Object.getOwnPropertyDescriptor(global, "localStorage");
+  Object.defineProperty(global, "localStorage", {
+    configurable: true, value: { getItem: (k) => (k === "portalgo:plan:one" ? JSON.stringify(plan) : null) },
+  });
+  const puts = []; const events = [];
+  const onSaved = (e) => events.push(e.detail);
+  window.addEventListener(client.LIST_SAVED_EVENT, onSaved);
+  global.fetch = async (url, init) => {
+    if (init.method === "PUT") { puts.push([url, JSON.parse(init.body)]); return json({ plan: null }); }
+    return json({ saved: ["one", "two"], alreadySaved: [], rejectedFull: [], notFound: [] });
+  };
+  try {
+    await client.claimLists(["one", "two"]);
+  } finally {
+    window.removeEventListener(client.LIST_SAVED_EVENT, onSaved);
+    if (localStorage) Object.defineProperty(global, "localStorage", localStorage); else delete global.localStorage;
+  }
+  assert.deepEqual(puts.map(([url]) => url), ["/api/account/lists/one/plan"]);
+  assert.deepEqual(puts[0][1].days, [["a"]]);
+  assert.ok(puts[0][1].updatedAt > plan.updatedAt, "dated now, so it wins over a plan copied from a link");
+  assert.deepEqual(events, ["one", "two"]);
 });
 
 test("claimLists with nothing to claim makes no request", async () => {

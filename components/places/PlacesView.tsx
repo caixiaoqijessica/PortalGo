@@ -11,6 +11,7 @@ import { Toast, useToast } from "@/components/ui/Toast";
 import { ProductSurvey } from "@/components/ProductSurvey";
 import { fetchSurveyConfig, markSurveyShown, surveyOnCooldown } from "@/lib/survey/client";
 import { trackEvent } from "@/lib/analytics";
+import type { SavedPlan } from "@/lib/plan-store";
 import { EmailCaptureModal } from "@/components/EmailCaptureModal";
 import { EMAIL_STORAGE_KEY } from "@/components/EmailGateInput";
 import { SaveListButton } from "@/components/auth/SaveListButton";
@@ -30,7 +31,7 @@ function attractionPlaces(places: Place[]): Place[] {
 }
 
 /** Set when the list was opened from someone's share link (`/s/{shareId}`). */
-export type SharedContext = { shareId: string; sharedBy: string | null };
+export type SharedContext = { shareId: string; sharedBy: string | null; plan: SavedPlan | null };
 
 /**
  * A places list: rows, map, selection and export to Google Maps. Used for a person's own list
@@ -187,6 +188,8 @@ export function PlacesView({ itinerary: loaded, shared }: { itinerary: Itinerary
             places={places}
             selected={selectedPlaces}
             isDemo={Boolean(loaded.isDemo)}
+            sharedPlan={shared?.plan ?? null}
+            sharedBy={shared?.sharedBy ?? null}
           />
         )}
 

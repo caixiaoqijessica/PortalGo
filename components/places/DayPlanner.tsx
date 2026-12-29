@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, CalendarDays, Navigation, TriangleAlert, X } from "lucide-react";
+import { isVerifiedAccount, useSession } from "@/hooks/useSession";
+import { LIST_SAVED_EVENT, fetchPlan, putPlan, type Result } from "@/lib/accounts/client";
 import { trackEvent } from "@/lib/analytics";
 import {
   MAX_PLAN_DAYS,
@@ -21,7 +23,7 @@ import {
   type PlannedStop,
 } from "@/lib/day-planner";
 import type { DayNote } from "@/lib/plan-notes";
-import { loadPlan, savePlan, type SavedPlan } from "@/lib/plan-store";
+import { cleanPlan, loadPlan, savePlan, type SavedPlan } from "@/lib/plan-store";
 import { formatDuration, formatTime, formatTimeRange } from "@/lib/time-estimate";
 import type { Place } from "@/lib/types";
 
@@ -45,6 +47,9 @@ function issueText(stop: PlannedStop): string | null {
   return null;
 }
 
+/** Changes are sent to the account together once they pause for this long. */
+const SEND_AFTER_MS = 500;
+
 /** Tomorrow, on the visitor's own calendar. */
 function tomorrow(): string {
   const d = new Date();
@@ -59,13 +64,19 @@ export function DayPlanner({
   places,
   selected,
   isDemo,
+  sharedPlan,
+  sharedBy,
 }: {
   listId: string;
   destination: string;
   places: Place[];
   selected: Place[];
   isDemo: boolean;
+  /** The plan a share link shows, for a visitor who has none of their own for this list. */
+  sharedPlan: SavedPlan | null;
+  sharedBy: string | null;
 }) {
+  const verified = isVerifiedAccount(useSession());
   const byId = useMemo(() => new Map(places.map((p) => [p.id, p])), [places]);
   const [open, setOpen] = useState(false);
   const [plan, setPlan] = useState<SavedPlan | null>(null);
@@ -75,26 +86,94 @@ export function DayPlanner({
   const [startDate, setStartDate] = useState("");
   const [writing, setWriting] = useState(false);
   const notesRequest = useRef<AbortController | null>(null);
+  /** The plan on screen is the one from the share link, untouched. */
+  const [showingShared, setShowingShared] = useState(false);
+  /** Where this person's plan is kept. "browser" also covers a list that isn't in the account. */
+  const [kept, setKept] = useState<"browser" | "account" | "failed">("browser");
+  /** This person's own plan, null while they have none (also while the shared one is on screen). */
+  const own = useRef<SavedPlan | null>(null);
+  /** A change that still has to be sent to the account. */
+  const unsent = useRef<{ plan: SavedPlan; timer: number } | null>(null);
+
+  const show = useCallback((next: SavedPlan) => {
+    setPlan(next);
+    setOpen(true);
+    setPace(next.options.pace);
+    setDays(next.options.days);
+    setStartDate(next.options.startDate ?? "");
+  }, []);
 
   // A shared list is first rendered on the server, which has neither the saved plan nor the visitor's
   // date, so both are read after mounting.
   useEffect(() => {
-    const saved = loadPlan(listId, new Set(byId.keys()));
-    /* eslint-disable react-hooks/set-state-in-effect */
-    setStartDate(saved ? (saved.options.startDate ?? "") : tomorrow());
-    if (saved) {
-      setPlan(saved);
-      setOpen(true);
-      setPace(saved.options.pace);
-      setDays(saved.options.days);
-    }
-    /* eslint-enable react-hooks/set-state-in-effect */
+    const ids = new Set(byId.keys());
+    own.current = loadPlan(listId, ids);
+    const first = own.current ?? cleanPlan(sharedPlan, ids);
+    if (first) show(first);
+    else setStartDate(tomorrow());
+    setShowingShared(!own.current && first !== null);
     return () => notesRequest.current?.abort();
-  }, [listId, byId]);
+  }, [listId, byId, sharedPlan, show]);
 
-  const update = (next: SavedPlan | null) => {
+  /** The account answers with its newest plan, which may have been made on another device. */
+  const settle = useCallback(
+    (r: Result<{ plan: SavedPlan | null }>) => {
+      if (!r.ok) return setKept(r.status === 404 ? "browser" : "failed");
+      setKept("account");
+      const newest = cleanPlan(r.plan, new Set(byId.keys()));
+      if (!newest || (newest.updatedAt ?? "") <= (own.current?.updatedAt ?? "")) return;
+      notesRequest.current?.abort();
+      own.current = newest;
+      savePlan(listId, newest);
+      show(newest);
+      setShowingShared(false);
+    },
+    [byId, listId, show]
+  );
+
+  const sendUnsent = useCallback(() => {
+    const waiting = unsent.current;
+    if (!waiting) return;
+    window.clearTimeout(waiting.timer);
+    unsent.current = null;
+    void putPlan(listId, waiting.plan).then(settle);
+  }, [listId, settle]);
+
+  useEffect(() => {
+    if (!verified) return;
+    let cancelled = false;
+    const mine = own.current;
+    void (mine ? putPlan(listId, mine) : fetchPlan(listId)).then((r) => {
+      if (cancelled) return;
+      settle(r);
+      // A change made while waiting for this answer.
+      if (r.ok && own.current && own.current !== mine && own.current.updatedAt !== r.plan?.updatedAt) {
+        void putPlan(listId, own.current).then(settle);
+      }
+    });
+    // The list was just added to the account, and this browser's plan with it.
+    const onSaved = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === listId) setKept("account");
+    };
+    window.addEventListener(LIST_SAVED_EVENT, onSaved);
+    window.addEventListener("pagehide", sendUnsent);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(LIST_SAVED_EVENT, onSaved);
+      window.removeEventListener("pagehide", sendUnsent);
+      sendUnsent();
+    };
+  }, [verified, listId, settle, sendUnsent]);
+
+  const update = (changed: SavedPlan) => {
+    const next = { ...changed, updatedAt: new Date().toISOString() };
+    own.current = next;
     setPlan(next);
+    setShowingShared(false);
     savePlan(listId, next);
+    if (!verified || kept === "browser") return;
+    window.clearTimeout(unsent.current?.timer);
+    unsent.current = { plan: next, timer: window.setTimeout(sendUnsent, SEND_AFTER_MS) };
   };
 
   const suggested = useMemo(() => suggestDays(selected, pace), [selected, pace]);
@@ -136,6 +215,16 @@ export function DayPlanner({
       is_demo: isDemo,
     });
     if (!isDemo && planned.some((day) => day.length)) void writeNotes(made);
+  };
+
+  const restoreShared = () => {
+    const shared = cleanPlan(sharedPlan, new Set(byId.keys()));
+    if (!shared) return;
+    notesRequest.current?.abort();
+    setWriting(false);
+    show(shared);
+    update(shared);
+    trackEvent("plan_edited", { action: "use_shared" });
   };
 
   /** A changed day loses its name and tip, which may no longer be true. */
@@ -417,8 +506,24 @@ export function DayPlanner({
           )}
           <p className="text-xs text-violet-600">
             Times are estimates: getting around is worked out from distance, not live traffic. Check opening hours and
-            bookings before you go. This plan is kept in this browser only.
+            bookings before you go.{" "}
+            {showingShared
+              ? `${sharedBy ?? "The person who shared this list"} made this plan. Changes you make are only yours.`
+              : kept === "account"
+                ? "This plan is saved to your account. Use Share to show it to friends."
+                : kept === "failed"
+                  ? "We couldn't save the latest plan to your account, so it's kept in this browser for now."
+                  : "This plan is kept in this browser only."}
           </p>
+          {sharedPlan && !showingShared && (
+            <button
+              type="button"
+              onClick={restoreShared}
+              className="text-sm font-semibold text-violet-700 underline hover:text-violet-900"
+            >
+              Replace my plan with the shared one
+            </button>
+          )}
         </>
       )}
     </section>

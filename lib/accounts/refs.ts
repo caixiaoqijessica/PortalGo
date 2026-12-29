@@ -42,6 +42,8 @@ export type ShareDoc = {
   ownerUid: string;
   listId: string;
   showName: boolean;
+  /** Absent on links made before plans could be shared: the plan stays private. */
+  showPlan?: boolean;
   createdAt: string;
 };
 

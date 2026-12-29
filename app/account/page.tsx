@@ -188,13 +188,17 @@ export default function AccountPage() {
                       <p className="truncate text-sm text-violet-600">
                         {[list.destination, `${list.placeCount} place${list.placeCount === 1 ? "" : "s"}`, `saved ${new Date(list.savedAt).toLocaleDateString()}`].filter(Boolean).join(" · ")}
                       </p>
-                      {(list.shareId || list.from === "shared") && (
+                      {(list.shareId || list.hasPlan || list.from === "shared") && (
                         <p className="mt-1 flex flex-wrap gap-2 text-xs font-semibold">
                           {list.shareId && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800" data-testid="shared-badge">
                               <Link2 className="h-3 w-3" aria-hidden /> Shared by link{list.showName ? " · name shown" : ""}
+                              {list.showPlan && list.hasPlan ? " · plan shown" : ""}
                               {list.onProfile ? " · on profile" : ""}
                             </span>
+                          )}
+                          {list.hasPlan && (
+                            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800">Day plan</span>
                           )}
                           {list.from === "shared" && (
                             <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800">Shared with you</span>

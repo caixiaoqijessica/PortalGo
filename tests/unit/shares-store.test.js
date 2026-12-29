@@ -66,7 +66,7 @@ test("sharing a list makes one link record that points at the owner's copy and h
   const { it, shareId, outcome } = await aliceShares();
   assert.equal(outcome.created, true);
   const record = db.docs.get(`shares/${shareId}`);
-  assert.deepEqual(record, { ownerUid: "alice", listId: it.id, showName: false, createdAt: now.toISOString() });
+  assert.deepEqual(record, { ownerUid: "alice", listId: it.id, showName: false, showPlan: false, createdAt: now.toISOString() });
   const meta = (await store.getUserLists("alice"))[0];
   assert.equal(meta.shareId, shareId);
   assert.equal(meta.showName, false);
@@ -75,7 +75,7 @@ test("sharing a list makes one link record that points at the owner's copy and h
 test("sharing is idempotent: the same list keeps the same link", async () => {
   const { it, shareId } = await aliceShares();
   const again = await shares.createShare("alice", it.id, { showName: true }, now);
-  assert.deepEqual(again, { ok: true, created: false, share: { shareId, showName: false } });
+  assert.deepEqual(again, { ok: true, created: false, share: { shareId, showName: false, showPlan: false } });
   assert.equal(db.find("shares/").length, 1);
 });
 
@@ -159,7 +159,7 @@ test("an index entry naming someone else's link can't control that link", async 
   const bobDoc = db.docs.get("users/bob");
   db.docs.set("users/bob", { ...bobDoc, lists: bobDoc.lists.map((l) => ({ ...l, shareId, showName: false })) });
 
-  assert.deepEqual(await shares.setShareShowName("bob", it.id, true), { ok: false, reason: "not_found" });
+  assert.deepEqual(await shares.setShareOptions("bob", it.id, { showName: true }), { ok: false, reason: "not_found" });
   assert.equal(db.docs.get(`shares/${shareId}`).showName, false);
 
   const bobShare = await shares.createShare("bob", it.id, {}, now);
@@ -182,13 +182,13 @@ test("the owner's name shows only when they turned it on for that link and have 
   const { it, shareId } = await aliceShares();
   assert.equal((await shares.getSharedList(shareId)).sharedBy, null, "off by default");
 
-  await shares.setShareShowName("alice", it.id, true);
+  await shares.setShareOptions("alice", it.id, { showName: true });
   assert.equal((await shares.getSharedList(shareId)).sharedBy, null, "on, but no name set");
 
   assert.deepEqual(await shares.setDisplayName("alice", "  Alice   Lee "), { ok: true, displayName: "Alice Lee" });
   assert.equal((await shares.getSharedList(shareId)).sharedBy, "Alice Lee");
 
-  await shares.setShareShowName("alice", it.id, false);
+  await shares.setShareOptions("alice", it.id, { showName: false });
   assert.equal((await shares.getSharedList(shareId)).sharedBy, null, "turned off again");
 });
 
@@ -220,10 +220,10 @@ test("a name written straight into the store is still checked before anyone sees
 test("only the owner can change the name setting, and only for a shared list", async () => {
   const { it } = await aliceShares();
   await store.saveListsForUser(BOB, [it], now);
-  assert.deepEqual(await shares.setShareShowName("bob", it.id, true), { ok: false, reason: "not_found" });
+  assert.deepEqual(await shares.setShareOptions("bob", it.id, { showName: true }), { ok: false, reason: "not_found" });
   const notShared = itinerary();
   await store.saveListsForUser(ALICE, [notShared], now);
-  assert.deepEqual(await shares.setShareShowName("alice", notShared.id, true), { ok: false, reason: "not_found" });
+  assert.deepEqual(await shares.setShareOptions("alice", notShared.id, { showName: true }), { ok: false, reason: "not_found" });
 });
 
 test("display-name rules", () => {
@@ -389,7 +389,7 @@ test("export lists the person's links and name", async () => {
   await shares.setDisplayName("alice", "Alice");
   const data = await store.exportAccountData({ uid: "alice", email: "alice@example.com" }, now);
   assert.equal(data.account.displayName, "Alice");
-  assert.deepEqual(data.shares, [{ shareId, listId: it.id, showName: true, onProfile: false, createdAt: now.toISOString() }]);
+  assert.deepEqual(data.shares, [{ shareId, listId: it.id, showName: true, showPlan: false, onProfile: false, createdAt: now.toISOString() }]);
 });
 
 // ---------------------------------------------------------------- link previews

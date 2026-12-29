@@ -38,6 +38,7 @@ export type AnalyticsEvent =
   | "share_link_created"
   | "share_link_copied"
   | "share_name_toggled"
+  | "share_plan_toggled"
   | "share_stopped"
   | "shared_list_saved"
   | "profile_viewed"

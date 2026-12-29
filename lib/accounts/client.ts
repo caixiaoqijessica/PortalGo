@@ -3,6 +3,7 @@
  * None of these throw: a failure is a value the page can show, and `unauthenticated` tells the page
  * the session is gone (expired, cancelled on another device) so it can sign the person out of the UI.
  */
+import { readStoredPlan, type SavedPlan } from "../plan-store";
 import { MAX_CLAIM_IDS } from "./limits";
 import type { ClaimResult, ListMeta, ProfileSettings, ShareState } from "./types";
 
@@ -44,7 +45,7 @@ const emptyClaim = (): ClaimResult => ({ saved: [], alreadySaved: [], rejectedFu
 
 /**
  * Add lists to the account, by list id and by share id (a list someone shared), in requests the
- * server accepts, and merge the answers.
+ * server accepts, and merge the answers. A day plan already made in this browser goes along.
  */
 export async function claimLists(ids: string[], shareIds: string[] = []): Promise<Result<{ result: ClaimResult }>> {
   const all = [
@@ -65,7 +66,31 @@ export async function claimLists(ids: string[], shareIds: string[] = []): Promis
     merged.rejectedFull.push(...r.data.rejectedFull);
     merged.notFound.push(...r.data.notFound);
   }
+  for (const id of merged.saved) {
+    const own = readStoredPlan(id);
+    // Dated now, so it also wins over a plan that was copied from the share link.
+    if (own) await putPlan(id, { ...own, updatedAt: new Date().toISOString() });
+    window.dispatchEvent(new CustomEvent(LIST_SAVED_EVENT, { detail: id }));
+  }
   return { ok: true, result: merged };
+}
+
+/** Fired on `window` when a list (its id is the detail) was added to the account on this page. */
+export const LIST_SAVED_EVENT = "portalgo:list-saved";
+
+const planUrl = (listId: string) => `/api/account/lists/${encodeURIComponent(listId)}/plan`;
+
+/** The day plan kept with a saved list, or null. Status 404 means the list isn't in the account. */
+export async function fetchPlan(listId: string): Promise<Result<{ plan: SavedPlan | null }>> {
+  const r = await request<{ plan: SavedPlan | null }>(planUrl(listId));
+  return r.ok ? { ok: true, plan: r.data.plan } : r;
+}
+
+/** Keep a day plan with a saved list. The answer is the newest plan, which another device may have made. */
+export async function putPlan(listId: string, plan: SavedPlan): Promise<Result<{ plan: SavedPlan | null }>> {
+  // keepalive: the last change still arrives when the page is being closed.
+  const r = await request<{ plan: SavedPlan | null }>(planUrl(listId), { ...json(plan), method: "PUT", keepalive: true });
+  return r.ok ? { ok: true, plan: r.data.plan } : r;
 }
 
 export async function removeList(id: string): Promise<Result<object>> {
@@ -73,19 +98,20 @@ export async function removeList(id: string): Promise<Result<object>> {
   return r.ok ? { ok: true } : r;
 }
 
+type ShareOptions = { showName?: boolean; showPlan?: boolean };
 export type ShareInfo = ShareState & { path: string };
 
 const shareUrl = (listId: string) => `/api/account/lists/${encodeURIComponent(listId)}/share`;
 
 /** Share a list by link (or get its existing link). */
-export async function shareList(listId: string, showName: boolean): Promise<Result<{ share: ShareInfo }>> {
-  const r = await request<ShareInfo>(shareUrl(listId), json({ showName }));
+export async function shareList(listId: string, options: ShareOptions): Promise<Result<{ share: ShareInfo }>> {
+  const r = await request<ShareInfo>(shareUrl(listId), json(options));
   return r.ok ? { ok: true, share: r.data } : r;
 }
 
-/** Show or hide the owner's name on a shared list's link. */
-export async function setShareShowName(listId: string, showName: boolean): Promise<Result<{ share: ShareInfo }>> {
-  const r = await request<ShareInfo>(shareUrl(listId), { ...json({ showName }), method: "PATCH" });
+/** Show or hide the owner's name or day plan on a shared list's link. */
+export async function setShareOptions(listId: string, options: ShareOptions): Promise<Result<{ share: ShareInfo }>> {
+  const r = await request<ShareInfo>(shareUrl(listId), { ...json(options), method: "PATCH" });
   return r.ok ? { ok: true, share: r.data } : r;
 }
 

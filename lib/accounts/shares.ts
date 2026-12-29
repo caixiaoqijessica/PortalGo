@@ -1,5 +1,5 @@
 /**
- * Server only. Share links for saved lists, and the display name shown on them.
+ * Server only. Share links for saved lists (with or without their day plan), and the display name shown on them.
  *
  * A share is its own random id (`/s/{shareId}`), never the list id:
  *  - the same list id can sit in several accounts (a cached result, or someone's saved copy), and a
@@ -16,6 +16,7 @@
 import { randomBytes } from "node:crypto";
 import { getFirestoreDb } from "../firebase-admin";
 import { isItineraryId } from "../cache/result-store";
+import { parsePlan } from "../plan-store";
 import type { Itinerary } from "../types";
 import { checkDisplayName } from "./display-name";
 import { isShareId } from "./limits";
@@ -28,16 +29,19 @@ export function newShareId(): string {
   return randomBytes(16).toString("base64url");
 }
 
+/** What a link shows besides the list. Both are off unless the owner turns them on. */
+export type ShareOptions = { showName?: boolean; showPlan?: boolean };
+
 export type ShareOutcome = { ok: true; share: ShareState; created: boolean } | { ok: false; reason: "not_found" };
 
 /**
  * Share one of the account's lists. Idempotent: a list that is already shared keeps its link (and its
- * name setting). A link whose record has gone missing is replaced with a new one.
+ * settings). A link whose record has gone missing is replaced with a new one.
  */
 export async function createShare(
   uid: string,
   listId: string,
-  options: { showName?: boolean } = {},
+  options: ShareOptions = {},
   now: Date = new Date()
 ): Promise<ShareOutcome> {
   if (!isItineraryId(listId)) return { ok: false, reason: "not_found" };
@@ -56,22 +60,27 @@ export async function createShare(
       const [current] = await tx.getAll(shareRef(meta.shareId));
       const doc = current.data() as Partial<ShareDoc> | undefined;
       if (current.exists && doc?.ownerUid === uid && doc.listId === listId) {
-        return { ok: true, created: false, share: { shareId: meta.shareId, showName: doc.showName === true } } as const;
+        return { ok: true, created: false, share: stateOf(meta.shareId, doc) } as const;
       }
     }
 
     const showName = options.showName === true;
-    const doc: ShareDoc = { ownerUid: uid, listId, showName, createdAt: now.toISOString() };
+    const showPlan = options.showPlan === true;
+    const doc: ShareDoc = { ownerUid: uid, listId, showName, showPlan, createdAt: now.toISOString() };
     tx.set(shareRef(fresh), doc);
     const next = [...lists];
-    next[index] = { ...meta, shareId: fresh, showName };
+    next[index] = { ...meta, shareId: fresh, showName, showPlan };
     tx.set(owner, { lists: next }, { merge: true });
-    return { ok: true, created: true, share: { shareId: fresh, showName } } as const;
+    return { ok: true, created: true, share: { shareId: fresh, showName, showPlan } } as const;
   });
 }
 
-/** Turn the owner's name on or off for one shared list. */
-export async function setShareShowName(uid: string, listId: string, showName: boolean): Promise<ShareOutcome> {
+function stateOf(shareId: string, doc: Partial<ShareDoc>): ShareState {
+  return { shareId, showName: doc.showName === true, showPlan: doc.showPlan === true };
+}
+
+/** Turn the owner's name or day plan on or off for one shared list. Settings left out stay as they are. */
+export async function setShareOptions(uid: string, listId: string, options: ShareOptions): Promise<ShareOutcome> {
   if (!isItineraryId(listId)) return { ok: false, reason: "not_found" };
   const owner = userRef(uid);
 
@@ -86,11 +95,13 @@ export async function setShareShowName(uid: string, listId: string, showName: bo
     const doc = current.data() as Partial<ShareDoc> | undefined;
     if (!current.exists || doc?.ownerUid !== uid) return { ok: false, reason: "not_found" } as const;
 
-    tx.set(shareRef(shareId), { showName }, { merge: true });
+    const share = stateOf(shareId, { ...doc, ...options });
+    const { showName, showPlan } = share;
+    tx.set(shareRef(shareId), { showName, showPlan }, { merge: true });
     const next = [...lists];
-    next[index] = { ...lists[index], showName };
+    next[index] = { ...lists[index], showName, showPlan };
     tx.set(owner, { lists: next }, { merge: true });
-    return { ok: true, created: false, share: { shareId, showName } } as const;
+    return { ok: true, created: false, share } as const;
   });
 }
 
@@ -124,6 +135,7 @@ export async function stopSharing(uid: string, listId: string): Promise<"stopped
       const rest = { ...l };
       delete rest.shareId;
       delete rest.showName;
+      delete rest.showPlan;
       // A profile only points at share links, so the list leaves the profile with its link.
       delete rest.onProfile;
       return rest;
@@ -150,7 +162,8 @@ export async function getSharedList(shareId: string): Promise<SharedListView<Iti
   if (!listsOf(owner).some((l) => l.id === share.listId && l.shareId === shareId)) return null;
 
   const content = await listRef(share.ownerUid, share.listId).get();
-  const payload = content.exists ? content.data()?.payload : undefined;
+  const data = content.exists ? content.data() : undefined;
+  const payload = data?.payload;
   if (typeof payload !== "string") return null;
 
   let itinerary: Itinerary;
@@ -164,7 +177,9 @@ export async function getSharedList(shareId: string): Promise<SharedListView<Iti
 
   // The owner's name as it is NOW: changing or clearing it updates every link at once.
   const name = share.showName === true ? checkDisplayName(owner.displayName ?? "") : null;
-  return { itinerary, sharedBy: name?.ok ? name.value : null };
+  const ids = new Set((itinerary.places ?? []).map((p) => p.id));
+  const plan = share.showPlan === true && typeof data?.plan === "string" ? parsePlan(data.plan, ids) : null;
+  return { itinerary, sharedBy: name?.ok ? name.value : null, plan };
 }
 
 export type NameOutcome = { ok: true; displayName: string | null } | { ok: false; message: string };

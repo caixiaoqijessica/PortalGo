@@ -1,3 +1,5 @@
+import type { SavedPlan } from "../plan-store";
+
 /** Shapes shared by the account routes, the store and the browser. Safe to import anywhere. */
 
 /** One entry in a person's list history (titles and counts only; the content is fetched on open). */
@@ -11,6 +13,10 @@ export type ListMeta = {
   shareId?: string;
   /** Whether that link shows the owner's display name. */
   showName?: boolean;
+  /** Whether that link shows the owner's day plan, with its dates. */
+  showPlan?: boolean;
+  /** A day plan is stored with this list. */
+  hasPlan?: boolean;
   /** "shared": a copy saved from someone else's link. */
   from?: "shared";
   /** Listed on the owner's public profile. Only counts while the list is shared (`shareId`). */
@@ -39,10 +45,10 @@ export type PublicProfile = {
 };
 
 /** A share link's state, as the owner sees it. */
-export type ShareState = { shareId: string; showName: boolean };
+export type ShareState = { shareId: string; showName: boolean; showPlan: boolean };
 
-/** What anyone with a share link gets: the list, and the owner's name only if they chose to show it. */
-export type SharedListView<T> = { itinerary: T; sharedBy: string | null };
+/** What anyone with a share link gets: the list, and the owner's name and day plan only if they chose to show them. */
+export type SharedListView<T> = { itinerary: T; sharedBy: string | null; plan: SavedPlan | null };
 
 export type SaveResult = {
   saved: string[];

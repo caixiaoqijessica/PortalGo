@@ -141,7 +141,7 @@ test("sharing, naming and stopping a list end to end", async () => {
   assert.equal(metric("list_shared"), 1, "an existing link is not counted again");
 
   const named = await call(share.PATCH, { method: "PATCH", params: { id: it.id }, body: { showName: true } });
-  assert.deepEqual(await named.json(), { shareId: body.shareId, showName: true, path: body.path });
+  assert.deepEqual(await named.json(), { shareId: body.shareId, showName: true, showPlan: false, path: body.path });
 
   const stopped = await call(share.DELETE, { method: "DELETE", params: { id: it.id } });
   assert.equal(stopped.status, 200);

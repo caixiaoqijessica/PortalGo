@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { sharePath } from "@/lib/accounts/limits";
-import { createShare, setShareShowName, stopSharing, type ShareOutcome } from "@/lib/accounts/shares";
+import { createShare, setShareOptions, stopSharing, type ShareOptions, type ShareOutcome } from "@/lib/accounts/shares";
 import { guardAccount, jsonResponse } from "@/lib/auth/guard";
 import { isItineraryId } from "@/lib/cache/result-store";
 import { bumpMetric } from "@/lib/metrics/counters";
@@ -16,7 +16,7 @@ function shared(outcome: Extract<ShareOutcome, { ok: true }>) {
 }
 
 /**
- * POST /api/account/lists/:id/share { showName?: boolean }
+ * POST /api/account/lists/:id/share { showName?: boolean, showPlan?: boolean }
  *
  * Share one of the signed-in person's lists by link. Idempotent: an already shared list keeps its
  * link. Only lists in this account (looked up by the session's uid) can be shared.
@@ -28,10 +28,10 @@ export async function POST(request: Request, { params }: Context) {
   const { id } = await params;
   if (!isItineraryId(id)) return jsonResponse(NOT_FOUND, 404);
   const body = await request.json().catch(() => ({}));
-  const showName = body?.showName === true;
+  const options = { showName: body?.showName === true, showPlan: body?.showPlan === true };
 
   try {
-    const outcome = await createShare(guard.session.uid, id, { showName });
+    const outcome = await createShare(guard.session.uid, id, options);
     if (!outcome.ok) return jsonResponse(NOT_FOUND, 404);
     if (outcome.created) after(() => bumpMetric("list_shared").catch(() => undefined));
     return shared(outcome);
@@ -40,7 +40,7 @@ export async function POST(request: Request, { params }: Context) {
   }
 }
 
-/** PATCH /api/account/lists/:id/share { showName: boolean }: show or hide the owner's name on the link. */
+/** PATCH /api/account/lists/:id/share { showName?: boolean, showPlan?: boolean }: show or hide the owner's name or day plan. */
 export async function PATCH(request: Request, { params }: Context) {
   const guard = await guardAccount(request, { mutating: true, verifiedOnly: true });
   if (!guard.ok) return guard.response;
@@ -48,12 +48,16 @@ export async function PATCH(request: Request, { params }: Context) {
   const { id } = await params;
   if (!isItineraryId(id)) return jsonResponse(NOT_FOUND, 404);
   const body = await request.json().catch(() => null);
-  if (typeof body?.showName !== "boolean") {
-    return jsonResponse({ error: "Send showName: true or false.", code: "BAD_REQUEST" }, 400);
+  const options: ShareOptions = {};
+  for (const key of ["showName", "showPlan"] as const) {
+    if (typeof body?.[key] === "boolean") options[key] = body[key];
+  }
+  if (Object.keys(options).length === 0) {
+    return jsonResponse({ error: "Send showName or showPlan: true or false.", code: "BAD_REQUEST" }, 400);
   }
 
   try {
-    const outcome = await setShareShowName(guard.session.uid, id, body.showName);
+    const outcome = await setShareOptions(guard.session.uid, id, options);
     return outcome.ok ? shared(outcome) : jsonResponse(NOT_SHARED, 404);
   } catch {
     return jsonResponse(UNAVAILABLE, 503);

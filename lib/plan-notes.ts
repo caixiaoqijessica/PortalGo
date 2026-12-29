@@ -7,13 +7,12 @@ import { formatPlaceCategory } from "./place-type-label";
 import { truncateText } from "./truncate-text";
 import type { Itinerary } from "./types";
 import { MAX_PLAN_DAYS, MAX_PLAN_PLACES, isMeal } from "./day-planner";
+import { cleanDayNote } from "./plan-store";
 import { parseJsonFromModel, zhipuChatCompletion, type ZhipuMessage } from "./zhipu";
 
 export type DayNote = { title: string; note: string };
 export type PlanNotesRequest = { itineraryId: string; days: string[][] };
 
-const MAX_TITLE = 60;
-const MAX_NOTE = 220;
 const TIMEOUT_MS = 45_000;
 
 /** Strict: the route is public. Whether the ids exist is checked against the saved list. */
@@ -56,19 +55,14 @@ export function buildPlanNotesMessages(itinerary: Itinerary, days: string[][]): 
   ];
 }
 
-function cleanText(value: unknown, maxLength: number): string {
-  if (typeof value !== "string" || /https?:|www\./i.test(value)) return "";
-  return truncateText(value.replace(/\s+/g, " "), maxLength);
-}
-
 /** One entry per day, null where the AI gave nothing usable. */
 export function parsePlanNotes(text: string, dayCount: number): (DayNote | null)[] {
   const answer = (parseJsonFromModel(text) as { days?: unknown } | null)?.days;
   const rows = Array.isArray(answer) ? (answer as Record<string, unknown>[]) : [];
   return Array.from({ length: dayCount }, (_, i) => {
     const row = rows.find((r) => Number(r?.day) === i + 1);
-    const title = cleanText(row?.title, MAX_TITLE).replace(/^day \d+\s*[:–-]\s*/i, "");
-    return title ? { title, note: cleanText(row?.note, MAX_NOTE) } : null;
+    const title = typeof row?.title === "string" ? row.title.trim().replace(/^day \d+\s*[:–-]\s*/i, "") : "";
+    return cleanDayNote(title, row?.note);
   });
 }
 

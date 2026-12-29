@@ -40,6 +40,8 @@ On the result page you can:
   from **My lists**.
   - **Show my name** puts "Shared by …" on the list, using the name you set on your Profile page. It's off unless
     you turn it on, and you can turn it off at any time.
+  - **Include my day plan and its dates** shows the plan you made with **Plan my days**. Untick it if you'd rather
+    not say when you travel. Later changes to your plan show on the link too.
   - **Stop sharing** turns the link off at once. If you share again later, you get a new link; the old one stays
     off. Removing the list or deleting your account also turns its link off.
   - People who already saved your list keep their own copy.

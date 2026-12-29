@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { PlacesView } from "@/components/places/PlacesView";
 import { trackEvent } from "@/lib/analytics";
 import { rememberSharedFrom, saveItineraryEverywhere } from "@/lib/itinerary-store";
+import type { SavedPlan } from "@/lib/plan-store";
 import type { Itinerary } from "@/lib/types";
 
 /**
@@ -14,10 +15,12 @@ export function SharedListView({
   shareId,
   itinerary,
   sharedBy,
+  plan,
 }: {
   shareId: string;
   itinerary: Itinerary;
   sharedBy: string | null;
+  plan: SavedPlan | null;
 }) {
   useEffect(() => {
     try {
@@ -29,5 +32,5 @@ export function SharedListView({
     trackEvent("list_opened", { source: "shared", is_demo: Boolean(itinerary.isDemo), named: Boolean(sharedBy) });
   }, [itinerary, shareId, sharedBy]);
 
-  return <PlacesView key={itinerary.id} itinerary={itinerary} shared={{ shareId, sharedBy }} />;
+  return <PlacesView key={itinerary.id} itinerary={itinerary} shared={{ shareId, sharedBy, plan }} />;
 }

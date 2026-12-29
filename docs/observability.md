@@ -349,7 +349,7 @@ ever included.**
 | `share_opened` | The Share window was opened | `kind` (`account` = lasting link / `plain` = the list's 30-day link / `forward` = re-sharing a share link), `from` |
 | `share_link_created` | A lasting share link was created | `show_name` |
 | `share_link_copied` | A link was copied or sent through the phone's share sheet | `method` (`copy` / `native`), `kind` |
-| `share_name_toggled` / `share_stopped` | "Show my name" changed / a link was turned off | `on` |
+| `share_name_toggled` / `share_plan_toggled` / `share_stopped` | "Show my name" changed / "Include my day plan" changed / a link was turned off | `on` |
 | `shared_list_saved` | Someone saved a list from a share link to their account | `source` |
 | `profile_viewed` | A public profile was opened | `lists_count` |
 | `profile_saved` | The owner saved profile settings or turned the profile on or off | `public`, `has_name`, `has_bio` |

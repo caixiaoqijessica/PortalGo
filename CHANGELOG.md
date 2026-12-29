@@ -6,6 +6,10 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Day plans in accounts and on share links.** A plan is kept with a list that is in an account and opens on the
+  person's other devices; the newest version wins. A share link can show it ("Include my day plan and its dates");
+  existing links don't until the owner turns it on. Visitors can change a shared plan for themselves, and saving the
+  list copies it. Plans are in the account export and are deleted with the list or the account.
 - **Plan my days.** A button on every places list splits the selected places into 1 to 7 days (`lib/day-planner.ts`):
   neighbours share a day, places are visited when open, meals land at lunch and dinner, and what doesn't fit is listed
   instead of crammed in. Stops can be reordered, moved or taken out, and each day opens as a route in Google Maps. The
