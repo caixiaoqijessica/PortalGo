@@ -32,13 +32,16 @@ export function estimateTravelMinutes(from: Place, to: Place): number {
     to.lng != null
   ) {
     const km = haversineKm(from.lat, from.lng, to.lat, to.lng);
-    return Math.max(8, Math.round(km * 4 + 10));
+    // A walk when it is close, then city transport, then a train or car between cities.
+    if (km <= 1.2) return Math.max(5, Math.round(km * 16));
+    if (km <= 30) return Math.round(16 + km * 3);
+    return Math.round(106 + (km - 30) * 0.7);
   }
   return 20;
 }
 
-function formatTime(totalMinutes: number): string {
-  const h = Math.floor(totalMinutes / 60);
+export function formatTime(totalMinutes: number): string {
+  const h = Math.floor(totalMinutes / 60) % 24;
   const m = totalMinutes % 60;
   const period = h >= 12 ? "PM" : "AM";
   const hour12 = h > 12 ? h - 12 : h === 0 ? 12 : h;

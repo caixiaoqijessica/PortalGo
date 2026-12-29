@@ -6,6 +6,12 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **Plan my days.** A button on every places list splits the selected places into 1 to 7 days (`lib/day-planner.ts`):
+  neighbours share a day, places are visited when open, meals land at lunch and dinner, and what doesn't fit is listed
+  instead of crammed in. Stops can be reordered, moved or taken out, and each day opens as a route in Google Maps. The
+  plan is made in the browser and kept there. `POST /api/plan-notes` then asks the AI for a name and a tip per day; it
+  only sees names from the saved list, is limited to 20 requests an hour per IP and 500 a day in total, and stops with
+  the generation kill switch. Travel times are estimates from distance.
 - **Choose the sign-in methods** (`NEXT_PUBLIC_SIGN_IN_METHODS`), so the page offers only what is enabled in Firebase.
   Apple, which needs a paid developer membership, is off by default.
 - **Example link on the home page.** The link box starts with a real public video (five Paris restaurants). Clicking

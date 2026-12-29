@@ -6,6 +6,7 @@ import { ExternalLink, MapPin, RotateCcw, Users } from "lucide-react";
 import { ExtractedPlaceRow } from "@/components/ExtractedPlaceRow";
 import { GoogleMapsExportModal } from "@/components/GoogleMapsExportModal";
 import { MapPreview } from "@/components/MapPreview";
+import { DayPlanner } from "@/components/places/DayPlanner";
 import { Toast, useToast } from "@/components/ui/Toast";
 import { ProductSurvey } from "@/components/ProductSurvey";
 import { fetchSurveyConfig, markSurveyShown, surveyOnCooldown } from "@/lib/survey/client";
@@ -178,6 +179,16 @@ export function PlacesView({ itinerary: loaded, shared }: { itinerary: Itinerary
             <span className="truncate">{loaded.videoUrl}</span>
           </a>
         </div>
+
+        {places.length > 1 && (
+          <DayPlanner
+            listId={loaded.id}
+            destination={loaded.destination}
+            places={places}
+            selected={selectedPlaces}
+            isDemo={Boolean(loaded.isDemo)}
+          />
+        )}
 
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-semibold text-violet-700">

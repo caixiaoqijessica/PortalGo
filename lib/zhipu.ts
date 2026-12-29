@@ -41,7 +41,8 @@ function isRateLimitMessage(message: string): boolean {
 
 export async function zhipuChatCompletion(
   messages: ZhipuMessage[],
-  options?: { temperature?: number; jsonMode?: boolean; stage?: StageId }
+  /** `timeoutMs`: one attempt of this length, for calls outside a run. */
+  options?: { temperature?: number; jsonMode?: boolean; stage?: StageId; timeoutMs?: number }
 ): Promise<string> {
   const stage = options?.stage ?? "extract";
   const provider = aiProvider();
@@ -85,7 +86,12 @@ export async function zhipuChatCompletion(
         },
         body: JSON.stringify(body),
       },
-      { timeoutMs: llmTimeoutMs(timeRemainingMs()), retries: 1, backoffMs: 1500, stage }
+      {
+        timeoutMs: options?.timeoutMs ?? llmTimeoutMs(timeRemainingMs()),
+        retries: options?.timeoutMs ? 0 : 1,
+        backoffMs: 1500,
+        stage,
+      }
     );
   } catch (err) {
     throw new PipelineError(

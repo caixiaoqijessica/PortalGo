@@ -43,7 +43,10 @@ export type AnalyticsEvent =
   | "profile_viewed"
   | "profile_saved"
   | "profile_list_toggled"
-  | "profile_link_copied";
+  | "profile_link_copied"
+  | "plan_created"
+  | "plan_edited"
+  | "plan_route_opened";
 
 type Params = Record<string, string | number | boolean | null | undefined>;
 
