@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Map as MapIcon, Pencil } from "lucide-react";
+import { ArrowLeft, Download, Map as MapIcon, Pencil } from "lucide-react";
+import { GoogleMapsExportModal } from "@/components/GoogleMapsExportModal";
 import { MapPreview } from "@/components/MapPreview";
+import { Toast, useToast } from "@/components/ui/Toast";
 import { refreshSession } from "@/hooks/useSession";
 import { trackEvent } from "@/lib/analytics";
-import { changeTrip, fetchTrip, ratePlace, removeMember, removeTrip } from "@/lib/trips/client";
+import { changeTrip, fetchTrip, ratePlace, removeMember, removePlace, removeTrip } from "@/lib/trips/client";
 import { tripDates } from "@/lib/trips/dates";
 import { can } from "@/lib/trips/rules";
 import type { PlaceRating, TripFields, TripView } from "@/lib/trips/types";
@@ -144,13 +146,24 @@ function Planner({
   const [selected, setSelected] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [voteError, setVoteError] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const toast = useToast();
   const mapRef = useRef<HTMLDivElement>(null);
 
   const byId = useMemo(() => new Map(trip.places.map((p) => [p.id, p])), [trip.places]);
   const pins = useMemo<Place[]>(
-    () => trip.places.map((p) => ({ id: p.id, name: p.name, confidence: 100, lat: p.lat ?? undefined, lng: p.lng ?? undefined })),
+    () =>
+      trip.places.map((p) => ({
+        id: p.id,
+        name: p.name,
+        confidence: 100,
+        lat: p.lat ?? undefined,
+        lng: p.lng ?? undefined,
+        details: { ...p.details, googlePlaceId: p.googlePlaceId ?? undefined },
+      })),
     [trip.places]
   );
+  const shown = pins.filter((p) => listed.order.includes(p.id));
   const hasPins = pins.some((p) => p.lat !== undefined);
   const todo = trip.places.filter((p) => !trip.votes[p.id]?.[me]).length;
   const canVote = can(trip.role, "rate");
@@ -162,7 +175,19 @@ function Planner({
   }
 
   async function vote(placeId: string, rating: PlaceRating | null) {
-    setVoteError(await onVote(placeId, rating));
+    const problem = await onVote(placeId, rating);
+    setVoteError(problem && `Your vote wasn't saved. ${problem}`);
+  }
+
+  async function remove(placeId: string) {
+    setVoteError(null);
+    const r = await removePlace(trip.id, placeId);
+    if (!r.ok) {
+      if (r.unauthenticated) signedOut();
+      // Someone else already removed it: the reload below shows that.
+      if (r.status !== 404) setVoteError(`The place wasn't removed. ${r.message}`);
+    }
+    reload();
   }
 
   function showOnMap(placeId: string) {
@@ -222,15 +247,22 @@ function Planner({
           </section>
         )}
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
           <section className="min-w-0 space-y-4" aria-labelledby="places-heading">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 id="places-heading" className="text-xl font-bold text-violet-950">Places</h2>
-              {hasPins && (
-                <button type="button" aria-expanded={mapOpen} onClick={() => setMapOpen((v) => !v)} className="btn-secondary inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm">
-                  <MapIcon className="h-4 w-4" aria-hidden /> {mapOpen ? "Hide map" : "Show map"}
-                </button>
-              )}
+              <div className="flex flex-wrap gap-2">
+                {hasPins && (
+                  <button type="button" aria-expanded={mapOpen} onClick={() => setMapOpen((v) => !v)} className="btn-secondary inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm">
+                    <MapIcon className="h-4 w-4" aria-hidden /> {mapOpen ? "Hide map" : "Show map"}
+                  </button>
+                )}
+                {shown.length > 0 && (
+                  <button type="button" onClick={() => setExportOpen(true)} className="btn-secondary inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm">
+                    <Download className="h-4 w-4" aria-hidden /> Save {view === "all" ? "all" : `these ${shown.length}`} to Google Maps
+                  </button>
+                )}
+              </div>
             </div>
 
             {mapOpen && hasPins && (
@@ -262,7 +294,7 @@ function Planner({
                     </button>
                   ))}
                 </div>
-                {voteError && <p className="text-sm font-medium text-rose-600" role="alert">Your vote wasn&apos;t saved. {voteError}</p>}
+                {voteError && <p className="text-sm font-medium text-rose-600" role="alert">{voteError}</p>}
                 {listed.order.length === 0 ? (
                   <p className="glass-card-strong rounded-2xl p-6 text-center text-violet-800">
                     {view === "top" ? "No picks yet. Places more people want than skip appear here." : "You've voted on everything."}
@@ -281,6 +313,7 @@ function Planner({
                           canVote={canVote}
                           highlighted={selected === placeId}
                           onVote={(rating) => void vote(placeId, rating)}
+                          onRemove={canEdit ? () => void remove(placeId) : undefined}
                           onShowOnMap={place.lat != null && place.lng != null ? () => showOnMap(placeId) : undefined}
                         />
                       ) : null;
@@ -299,6 +332,16 @@ function Planner({
 
         <EndTrip trip={trip} />
       </div>
+
+      <GoogleMapsExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        places={shown}
+        destination={trip.destination ?? ""}
+        listName={trip.name}
+        onSuccess={(message) => toast.show(message)}
+      />
+      <Toast message={toast.message} visible={toast.visible} onHide={toast.hide} />
     </main>
   );
 }

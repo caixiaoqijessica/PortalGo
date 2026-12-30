@@ -107,7 +107,13 @@ export function detectCityFromUrl(url: string): CityKey | null {
   return null;
 }
 
+/** The place on Google Maps: its own page when Google's id is known, else its position, else a search. */
 export function buildGoogleMapsPlaceUrl(place: Place, destination?: string): string {
+  const id = place.details?.googlePlaceId;
+  if (id) {
+    const query = destination ? `${place.name}, ${destination}` : place.name;
+    return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query, query_place_id: id })}`;
+  }
   if (place.lat != null && place.lng != null) {
     return `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`;
   }

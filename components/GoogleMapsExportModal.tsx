@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Copy, Download, ExternalLink, X } from "lucide-react";
+import { useDialog } from "@/hooks/useDialog";
 import type { Place } from "@/lib/types";
 import { trackEvent } from "@/lib/analytics";
 import {
@@ -64,6 +65,8 @@ export function GoogleMapsExportModal({
   const [method, setMethod] = useState<ExportMethod>("kml");
   const [kmlInstructions, setKmlInstructions] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const dialogRef = useDialog(open, onClose);
 
   const recordExport = () => {
     trackEvent("export_completed", { method, place_count: places.length });
@@ -73,6 +76,7 @@ export function GoogleMapsExportModal({
   const handleExport = async () => {
     if (places.length === 0) return;
     setRunning(true);
+    setError(null);
     setKmlInstructions(null);
 
     try {
@@ -106,9 +110,13 @@ export function GoogleMapsExportModal({
           break;
         }
       }
-    } catch (err) {
+    } catch {
       trackEvent("export_failed", { method });
-      throw err;
+      setError(
+        method === "copy"
+          ? "Your browser didn't let us copy. Allow clipboard access for this site, or choose another way."
+          : "That didn't work. Try again, or choose another way."
+      );
     } finally {
       setRunning(false);
     }
@@ -128,12 +136,17 @@ export function GoogleMapsExportModal({
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
-            className="glass-card-strong rounded-2xl w-full max-w-lg p-6 space-y-5"
+            ref={dialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="export-title"
+            className="glass-card-strong rounded-2xl w-full max-w-lg p-6 space-y-5 outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-xl font-bold text-violet-950">
+                <h2 id="export-title" className="text-xl font-bold text-violet-950">
                   Save to Google Maps
                 </h2>
                 <p className="text-sm text-violet-600 mt-1">
@@ -163,6 +176,7 @@ export function GoogleMapsExportModal({
                     onClick={() => {
                       setMethod(option.id);
                       setKmlInstructions(null);
+                      setError(null);
                     }}
                     className={`w-full text-left flex gap-3 rounded-xl p-3 border-2 transition-all ${
                       selected
@@ -193,6 +207,8 @@ export function GoogleMapsExportModal({
                 {KML_IMPORT_INSTRUCTIONS}
               </div>
             )}
+
+            {error && <p className="text-sm font-medium text-rose-600" role="alert">{error}</p>}
 
             <div className="flex flex-col-reverse sm:flex-row gap-3">
               <button

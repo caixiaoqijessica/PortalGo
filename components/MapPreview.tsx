@@ -86,11 +86,6 @@ export function MapPreview({
         )}
       </div>
 
-      {!useGoogle && placesWithCoords.length > 0 && (
-        <p className="px-4 py-2 text-[11px] text-violet-500/80 text-center border-t border-white/60">
-          Using OpenStreetMap — add a Google Maps API key for Google tiles
-        </p>
-      )}
     </div>
   );
 }

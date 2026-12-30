@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
+import { useDialog } from "@/hooks/useDialog";
 import { sendFeedback } from "@/lib/feedback/client";
 import {
   WRONG_PLACE_REASONS,
@@ -28,6 +29,7 @@ export function ReportPlaceModal({
   const [reason, setReason] = useState<WrongPlaceReason>("not_a_place");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useDialog(placeName !== null, onClose);
 
   const submit = async () => {
     if (!placeName) return;
@@ -61,10 +63,12 @@ export function ReportPlaceModal({
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
+            ref={dialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="report-place-title"
-            className="glass-card-strong rounded-2xl w-full max-w-md p-6 space-y-4"
+            className="glass-card-strong rounded-2xl w-full max-w-md p-6 space-y-4 outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

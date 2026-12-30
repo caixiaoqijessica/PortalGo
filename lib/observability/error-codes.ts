@@ -41,6 +41,13 @@ export const ERROR_CODES = {
     userMessage:
       "Place extraction is temporarily unavailable. Please try again later.",
   },
+  VIDEO_UNREADABLE: {
+    severity: "fatal",
+    retryable: false,
+    userMessage:
+      "We couldn't open this video. It may be private or deleted, or its site may be refusing us right now. " +
+      "Check the link, or try another video.",
+  },
   INSUFFICIENT_SOURCE_TEXT: {
     severity: "fatal",
     retryable: false,

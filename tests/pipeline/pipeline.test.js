@@ -85,17 +85,16 @@ test("demo mode (no AI key) is labelled mock and never touches the network", asy
   assert.equal(hosts.length, 0);
 });
 
-test("every upstream failing: a classified failure with the root cause recorded", async () => {
+test("a video its site won't show: said plainly, with the root cause recorded, and no AI call paid for", async () => {
   process.env.ZHIPU_API_KEY = "test-key";
   stubFetch(() => new Response("nope", { status: 404 }));
 
   const { record } = await run("https://www.youtube.com/shorts/abc123");
 
   assert.equal(record.status, "failed");
-  // The URL line alone makes the source "sparse", so the pipeline proceeds to the LLM, which is down.
-  assert.equal(record.error_code, "LLM_REQUEST_FAILED");
+  assert.equal(record.error_code, "VIDEO_UNREADABLE");
   assert.equal(record.failure_stage, "extract");
-  assert.equal(record.api_calls.zhipu_chat, 1);
+  assert.equal(record.api_calls.zhipu_chat ?? 0, 0);
   const codes = record.issues.map((i) => i.code);
   assert.ok(codes.includes("OEMBED_UNAVAILABLE"), "oEmbed miss recorded");
   assert.ok(codes.includes("VIDEO_PAGE_UNREACHABLE"), "missing metadata recorded");
@@ -117,8 +116,9 @@ test("weak Instagram caption: the vision fallback runs, its download failure is 
     record.issues.some((i) => i.code === "VIDEO_DOWNLOAD_FAILED" && i.stage === "vision"),
     "download failure recorded"
   );
-  assert.deepEqual(ytdlp.calls, ["https://www.instagram.com/reel/abc123/"]);
-  assert.equal(record.status, "failed");
+  // Once for the caption, once for the video itself.
+  assert.deepEqual(ytdlp.calls, Array(2).fill("https://www.instagram.com/reel/abc123/"));
+  assert.equal(record.error_code, "VIDEO_UNREADABLE");
 });
 
 test("a link that only MENTIONS a supported site is not treated as that site: no download, no request to its host", async () => {

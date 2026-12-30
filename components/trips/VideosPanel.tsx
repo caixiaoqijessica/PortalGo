@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, Clock, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, Loader2, Trash2 } from "lucide-react";
 import { trackEvent } from "@/lib/analytics";
-import { addVideos } from "@/lib/trips/client";
+import { addVideos, removeVideo } from "@/lib/trips/client";
 import { MAX_LINKS_PER_ADD } from "@/lib/trips/rules";
 import type { TripSource } from "@/lib/trips/types";
 import { addedMessage, sourceProblem } from "@/lib/trips/words";
@@ -26,6 +26,8 @@ export function VideosPanel({
 }) {
   const [links, setLinks] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The video whose removal is being confirmed. */
+  const [asking, setAsking] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null);
 
   async function send(text: string): Promise<boolean> {
@@ -43,6 +45,19 @@ export function VideosPanel({
     setMessage({ text: addedMessage(r.result), bad: added.length + retried.length === 0 });
     onChanged();
     return true;
+  }
+
+  async function remove(source: TripSource) {
+    setBusy(true);
+    setMessage(null);
+    const r = await removeVideo(tripId, source.id);
+    setBusy(false);
+    setAsking(null);
+    if (!r.ok) {
+      if (r.unauthenticated) onSignedOut();
+      setMessage({ text: r.message, bad: true });
+    }
+    onChanged();
   }
 
   async function submit(event: FormEvent) {
@@ -108,10 +123,30 @@ export function VideosPanel({
                           ? "Finding places…"
                           : "Waiting its turn"}
                   </p>
+                  {asking === source.id && (
+                    <p className="flex flex-wrap items-center gap-x-4 text-violet-900">
+                      Remove it, with any places only this video mentions and their votes?
+                      <button type="button" disabled={busy} onClick={() => void remove(source)} className="py-1 font-semibold text-rose-700 underline disabled:opacity-60">
+                        Remove
+                      </button>
+                      <button type="button" onClick={() => setAsking(null)} className="py-1 underline">Cancel</button>
+                    </p>
+                  )}
                 </div>
                 {canEdit && source.status === "failed" && (
                   <button type="button" disabled={busy} onClick={() => void send(source.url)} className="shrink-0 py-1 font-semibold text-violet-800 underline disabled:opacity-60">
                     Try again
+                  </button>
+                )}
+                {canEdit && asking !== source.id && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setAsking(source.id)}
+                    aria-label={`Remove ${PLATFORM[source.platform]} video ${i + 1}`}
+                    className="shrink-0 rounded-lg p-1.5 text-violet-600 hover:bg-violet-100 disabled:opacity-60"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden />
                   </button>
                 )}
               </li>

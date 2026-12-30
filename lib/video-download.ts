@@ -7,6 +7,31 @@ import { safeVideoUrl } from "./url-utils";
 
 /** Kill yt-dlp if it hangs; short videos normally download in a few seconds. */
 const DOWNLOAD_TIMEOUT_MS = 90_000;
+/** Reading a video's text takes a few seconds; it runs before anything else, so don't wait long. */
+const METADATA_TIMEOUT_MS = 25_000;
+/** Far more than a short video needs; keeps a feature-length one off the server's small disk. */
+const MAX_FILE_SIZE = "120M";
+
+export type VideoMetadata = { description?: string; author?: string };
+
+/** The caption and author of a video, without downloading it. Null when the site won't say. */
+export async function fetchVideoMetadata(videoUrl: string): Promise<VideoMetadata | null> {
+  const safeUrl = safeVideoUrl(videoUrl);
+  if (!safeUrl) return null;
+  try {
+    const info = (await youtubedl(
+      safeUrl,
+      { dumpSingleJson: true, skipDownload: true, noPlaylist: true, noWarnings: true },
+      { timeout: METADATA_TIMEOUT_MS }
+    )) as unknown as { description?: unknown; uploader?: unknown; channel?: unknown } | string;
+    if (!info || typeof info !== "object") return null;
+    const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+    return { description: text(info.description), author: text(info.channel) ?? text(info.uploader) };
+  } catch (err) {
+    recordIssue("caption", "PLATFORM_BLOCKED", err);
+    return null;
+  }
+}
 
 export async function downloadVideoMp4(
   videoUrl: string,
@@ -36,6 +61,8 @@ export async function downloadVideoMp4(
         ffmpegLocation: ffmpegPath.path,
         noWarnings: true,
         noCheckCertificates: true,
+        noPlaylist: true,
+        maxFilesize: MAX_FILE_SIZE,
       },
       { timeout: DOWNLOAD_TIMEOUT_MS }
     );

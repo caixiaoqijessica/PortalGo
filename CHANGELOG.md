@@ -6,6 +6,15 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
 ## [Unreleased]
 
 ### Added
+- **YouTube descriptions and Instagram captions.** YouTube videos are read from the watch page (title, channel,
+  description, chapters) instead of the title alone, and videos up to 3 minutes without a list also have their
+  on-screen text read (`lib/youtube-content.ts`). Instagram captions are read through yt-dlp, because Instagram's own
+  public answer needs a Meta app. New code `VIDEO_UNREADABLE`: when a site shows us nothing, the message says so, and
+  no AI call is made.
+- **Tidying up a trip.** Owners and editors can remove a wrong place or a video (with the places only it mentions),
+  and save the places shown to Google Maps. Routes: `DELETE /api/trips/:id/places/:placeId` and
+  `DELETE /api/trips/:id/sources/:sourceId`.
+- **Privacy page** (`/privacy`), a "nothing here" page, an error page and `robots.txt`.
 - **Trips page** (decision 0003; off by default). `/trips` lists and starts trips; `/trips/{id}` adds videos, shows
   all their places in one list and on a map, and takes a want, maybe or skip from each person. The owner can invite
   friends with a link (`/join/{token}`, one per trip, up to 20 people), turn it off and remove people. Members see
@@ -175,6 +184,12 @@ the project doesn't use version numbers yet, so entries are grouped by delivery 
   (`docs/design/admin-console.md`).
 
 ### Fixed
+- **Exporting to Google Maps.** "Open each place" opened every place but the first twice. Links now open the place's own
+  page instead of an unnamed pin. A refused copy says so, and the file keeps names in any alphabet.
+- **Google sign-in with pop-ups blocked** sent people to a page that brought them back not signed in. They now get told
+  to allow pop-ups. The full-page flow is used only where Firebase's sign-in pages are on the site's own domain.
+- Dialogs take the keyboard focus, close with Escape and give the focus back. Visitors no longer see a note for
+  developers under the map. Trip cards fit on phones.
 - **Opening hours were Monday's, shown for the whole week.** A museum closed on Mondays read "Closed", with all seven
   days listed. The hours are now those of most open days, with different days and closed days named
   (`lib/place-facts.ts`).

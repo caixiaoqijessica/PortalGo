@@ -312,6 +312,11 @@ export async function extractPlacesFromVideo(
     );
   }
 
+  // Say so, rather than telling the person their video has no text: we never saw it.
+  if (context.unreadable) {
+    throw new PipelineError("VIDEO_UNREADABLE", "extract", `platform=${context.platform}`);
+  }
+
   if (context.contentRichness === "minimal" && !context.hasOnScreenText) {
     throw new PipelineError(
       "INSUFFICIENT_SOURCE_TEXT",

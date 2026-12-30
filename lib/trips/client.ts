@@ -49,6 +49,15 @@ export async function addVideos(id: string, links: string): Promise<Result<{ res
   return r.ok ? { ok: true, result: r.data } : r;
 }
 
+/** Take a video off the trip, with the places only it mentions. */
+export async function removeVideo(id: string, sourceId: string): Promise<Result<object>> {
+  return request(tripUrl(id, `/sources/${encodeURIComponent(sourceId)}`), send("DELETE"));
+}
+
+export async function removePlace(id: string, placeId: string): Promise<Result<object>> {
+  return request(tripUrl(id, `/places/${encodeURIComponent(placeId)}`), send("DELETE"));
+}
+
 export async function ratePlace(id: string, placeId: string, rating: PlaceRating | null): Promise<Result<object>> {
   return request(tripUrl(id, `/places/${encodeURIComponent(placeId)}/rating`), send("PUT", { rating }));
 }

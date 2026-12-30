@@ -454,6 +454,69 @@ async function requeue(
   return updated.length > 0 ? toSource(updated[0]) : null;
 }
 
+/**
+ * Take a video off the trip, and with it the places no other video of the trip mentions (their votes
+ * go too). A place another video is being merged into at this moment stays. Owners and editors.
+ */
+export async function removeSource(
+  uid: string,
+  tripId: string,
+  sourceId: string,
+  now: Date = new Date()
+): Promise<{ ok: true; places: number } | Refusal> {
+  const allowed = await access(uid, tripId, "edit");
+  if (!allowed.ok) return allowed;
+  const gone = refuse("NOT_FOUND", "That video isn't on this trip.");
+  if (!UUID.test(sourceId)) return gone;
+
+  // The video first: an import still running then finds it gone and adds nothing more.
+  const client = db();
+  const removed = await client.from("trip_sources").delete().eq("id", sourceId).eq("trip_id", tripId).select("id");
+  if (removed.error) failed("source_remove", removed.error);
+  if ((removed.data ?? []).length === 0) return gone;
+
+  const [left, rows] = await Promise.all([
+    client.from("trip_sources").select("id").eq("trip_id", tripId),
+    client.from("trip_places").select("id, source_ids, updated_at").eq("trip_id", tripId),
+  ]);
+  if (left.error) failed("source_remove_left", left.error);
+  if (rows.error) failed("source_remove_places", rows.error);
+  const live = new Set(((left.data ?? []) as Array<{ id: string }>).map((row) => row.id));
+  const orphans = ((rows.data ?? []) as Array<{ id: string; source_ids: string[]; updated_at: string }>).filter(
+    (row) => row.source_ids.includes(sourceId) && !row.source_ids.some((id) => live.has(id))
+  );
+  const results = await Promise.all(
+    orphans.map((row) =>
+      client.from("trip_places").delete().eq("id", row.id).eq("trip_id", tripId).eq("updated_at", row.updated_at).select("id")
+    )
+  );
+  let places = 0;
+  for (const { data, error } of results) {
+    if (error) failed("source_remove_place", error);
+    places += (data ?? []).length;
+  }
+  await touch(tripId, now);
+  return { ok: true, places };
+}
+
+/** Take one place off the trip, with its votes. Owners and editors. */
+export async function removePlace(
+  uid: string,
+  tripId: string,
+  placeId: string,
+  now: Date = new Date()
+): Promise<{ ok: true } | Refusal> {
+  const allowed = await access(uid, tripId, "edit");
+  if (!allowed.ok) return allowed;
+  const gone = refuse("NOT_FOUND", "That place isn't on this trip.");
+  if (!UUID.test(placeId)) return gone;
+  const { data, error } = await db().from("trip_places").delete().eq("id", placeId).eq("trip_id", tripId).select("id");
+  if (error) failed("place_remove", error);
+  if ((data ?? []).length === 0) return gone;
+  await touch(tripId, now);
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Importing videos (for the background runner, which acts for nobody: no route may call these with
 // ids from a request)

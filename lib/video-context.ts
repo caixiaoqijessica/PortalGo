@@ -18,6 +18,8 @@ export type VideoContext = {
   onScreenText?: string;
   hasOnScreenText?: boolean;
   contentRichness: "rich" | "sparse" | "minimal";
+  /** The site told us nothing at all: a private or deleted video, or it refused our server. */
+  unreadable?: boolean;
 };
 
 export function toExtractionDebug(context: VideoContext) {
@@ -55,9 +57,10 @@ async function appendVision(
   platform: VideoPlatform,
   caption: string | undefined,
   contextHint: string | undefined,
-  onProgress?: ProgressReporter
+  onProgress?: ProgressReporter,
+  lengthSeconds?: number
 ): Promise<{ sourceText: string; onScreenText?: string }> {
-  if (!needsVisionFallback(platform, caption)) {
+  if (!needsVisionFallback(platform, caption, lengthSeconds)) {
     return { sourceText };
   }
 
@@ -172,22 +175,34 @@ export async function fetchVideoContext(
         tiktok.sourceText,
         context.hasOnScreenText
       );
+      context.unreadable = !tiktok.sourceText.trim();
       return context;
     }
   }
 
-  const encoded = encodeURIComponent(videoUrl);
-  const attempts: string[] = [];
-
+  let lengthSeconds: number | undefined;
   if (platform === "youtube") {
-    attempts.push(`https://www.youtube.com/oembed?url=${encoded}&format=json`);
+    const { fetchYouTubeContent } = await import("./youtube-content");
+    const video = await fetchYouTubeContent(videoUrl);
+    context.title = video?.title;
+    context.author = video?.author;
+    context.description = video?.description;
+    lengthSeconds = video?.lengthSeconds;
   } else if (platform === "instagram") {
-    attempts.push(
-      `https://graph.facebook.com/v8.0/instagram_oembed?url=${encoded}`
-    );
+    // Instagram's public answer needs a Meta app, so the video downloader reads the caption.
+    const { fetchVideoMetadata } = await import("./video-download");
+    const video = await fetchVideoMetadata(videoUrl);
+    context.author = video?.author;
+    context.description = video?.description;
   }
 
-  attempts.push(`https://noembed.com/embed?url=${encoded}`);
+  const encoded = encodeURIComponent(videoUrl);
+  const attempts: string[] = [];
+  // Only the title and channel, for when the watch page couldn't be read.
+  if (!context.title && !context.description) {
+    if (platform === "youtube") attempts.push(`https://www.youtube.com/oembed?url=${encoded}&format=json`);
+    if (platform !== "instagram") attempts.push(`https://noembed.com/embed?url=${encoded}`);
+  }
 
   for (const endpoint of attempts) {
     const data = await fetchOembed(endpoint);
@@ -206,11 +221,11 @@ export async function fetchVideoContext(
     if (title || author) break;
   }
 
-  if (!context.title && !context.author) {
+  if (!context.title && !context.author && !context.description) {
     recordIssue(
       "caption",
       "VIDEO_PAGE_UNREACHABLE",
-      "no metadata from any oEmbed provider"
+      "the site gave no title, author or caption"
     );
   }
 
@@ -218,7 +233,7 @@ export async function fetchVideoContext(
     step: "caption",
     message: "Caption loaded",
     progress: 18,
-    detail: context.title ?? "Metadata fetched",
+    detail: context.title ?? context.description?.slice(0, 80) ?? "Metadata fetched",
   });
 
   context.sourceText = buildFallbackSource({
@@ -239,7 +254,8 @@ export async function fetchVideoContext(
     platform,
     context.description ?? context.title,
     hint,
-    onProgress
+    onProgress,
+    lengthSeconds
   );
   context.sourceText = withVision.sourceText;
   context.onScreenText = withVision.onScreenText;
@@ -249,6 +265,8 @@ export async function fetchVideoContext(
     context.sourceText,
     context.hasOnScreenText
   );
+  context.unreadable =
+    !context.title && !context.author && !context.description && !context.hasOnScreenText;
 
   return context;
 }

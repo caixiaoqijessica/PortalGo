@@ -24,6 +24,7 @@ export function PlaceVoteCard({
   highlighted,
   onVote,
   onShowOnMap,
+  onRemove,
 }: {
   place: TripPlace;
   destination: string | null;
@@ -35,9 +36,12 @@ export function PlaceVoteCard({
   onVote: (rating: PlaceRating | null) => void;
   /** Absent when the place has no position. */
   onShowOnMap?: () => void;
+  /** Absent when this member can't change the trip. */
+  onRemove?: () => void;
 }) {
   const details = place.details as PlaceDetails;
   const [photoFailed, setPhotoFailed] = useState(false);
+  const [asking, setAsking] = useState(false);
   const mine = votes[members.find((m) => m.you)?.key ?? ""];
   const price = displayPriceLabel(details);
   const facts = [
@@ -91,7 +95,17 @@ export function PlaceVoteCard({
             <a href={tripPlaceMapUrl(place, destination)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 py-1 underline">
               Google Maps <ExternalLink className="h-3.5 w-3.5" aria-hidden />
             </a>
+            {onRemove && !asking && (
+              <button type="button" onClick={() => setAsking(true)} aria-label={`Remove ${place.name}`} className="py-1 underline">Remove</button>
+            )}
           </p>
+          {onRemove && asking && (
+            <p className="flex flex-wrap items-center gap-x-4 text-sm text-violet-900">
+              Remove this place for everyone, with its votes?
+              <button type="button" onClick={onRemove} className="py-1 font-semibold text-rose-700 underline">Remove</button>
+              <button type="button" onClick={() => setAsking(false)} className="py-1 underline">Cancel</button>
+            </p>
+          )}
         </div>
       </div>
 

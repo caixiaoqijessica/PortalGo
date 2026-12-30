@@ -42,13 +42,30 @@ function countInlineItems(text: string): number {
   return Math.max(numbered, days);
 }
 
+/** Lines a YouTube creator uses to list places: "1.", "1️⃣", "📍" or a chapter time. */
+function countListedItems(text: string): number {
+  return text
+    .split("\n")
+    .filter((line) => /^\s*(?:\d{1,2}[.)]\s|\d\uFE0F?\u20E3|📍|📌|\(?\d{1,2}:\d{2}\b)/u.test(line)).length;
+}
+
+/** Longest YouTube video that is watched for on-screen text: Shorts, not vlogs. */
+const MAX_YOUTUBE_SECONDS = 180;
+
 export function needsVisionFallback(
   platform: VideoPlatform,
-  caption?: string
+  caption?: string,
+  lengthSeconds?: number
 ): boolean {
+  const text = (caption ?? "").trim();
+
+  if (platform === "youtube") {
+    // Descriptions are full of ordinary lines (subscribe, music, links), so only a real list counts.
+    if (!lengthSeconds || lengthSeconds > MAX_YOUTUBE_SECONDS) return false;
+    return countListedItems(text) < 2 && countInlineItems(text) < 3;
+  }
   if (platform !== "tiktok" && platform !== "instagram") return false;
 
-  const text = (caption ?? "").trim();
   if (!text) return true;
 
   if (countPlaceLikeLines(text) >= 2) return false;

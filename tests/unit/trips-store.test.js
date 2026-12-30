@@ -531,3 +531,53 @@ test("a database failure while saving places throws, so the runner retries the v
     console.error = quiet;
   }
 });
+
+// ----- Taking videos and places off -----
+
+test("removing a video takes the places only it mentions, with their votes, and keeps shared ones", async () => {
+  const trip = await newTrip();
+  const [s1, s2] = await videos(trip);
+  await trips.savePlacesFromSource(trip.id, s1, [MARKET, BELEM], now);
+  await trips.savePlacesFromSource(trip.id, s2, [MARKET], now);
+  const [market, belem] = (await trips.getTrip("alice", trip.id)).places;
+  for (const p of [market, belem]) await trips.setRating("alice", trip.id, p.id, "want", now);
+
+  assert.deepEqual(await trips.removeSource("alice", trip.id, s1, later), { ok: true, places: 1 });
+  const after = await trips.getTrip("alice", trip.id);
+  assert.deepEqual(after.places.map((p) => [p.name, p.seenIn]), [["Time Out Market", 1]]);
+  assert.deepEqual(after.sources.map((s) => s.id), [s2]);
+  assert.deepEqual((await rows("place_ratings")).map((r) => r.place_id), [market.id]);
+  assert.equal(after.updatedAt, later.toISOString());
+
+  assert.equal((await trips.removeSource("alice", trip.id, s1, later)).code, "NOT_FOUND");
+  assert.deepEqual(await trips.removeSource("alice", trip.id, s2, later), { ok: true, places: 1 });
+  assert.deepEqual(await rows("trip_places"), []);
+});
+
+test("a video removed while it is processing adds nothing afterwards", async () => {
+  const trip = await newTrip();
+  const [s1] = await videos(trip, 1);
+  assert.equal((await trips.removeSource("alice", trip.id, s1, now)).ok, true);
+  assert.equal((await trips.savePlacesFromSource(trip.id, s1, [MARKET], later)).code, "NOT_FOUND");
+  assert.deepEqual(await rows("trip_places"), []);
+});
+
+test("editors can take a place off; viewers, strangers and ids from another trip can't", async () => {
+  const trip = await newTrip();
+  const other = await newTrip("carol", { name: "Porto" });
+  await addMember(trip.id, "ed", "editor");
+  await addMember(trip.id, "vi", "viewer");
+  const [s1] = await videos(trip, 1);
+  const place = await addPlace(trip.id, { source_ids: [s1] });
+
+  for (const remove of [(uid, id) => trips.removePlace(uid, id, place.id), (uid, id) => trips.removeSource(uid, id, s1)]) {
+    assert.equal((await remove("vi", trip.id)).code, "FORBIDDEN");
+    assert.equal((await remove("mallory", trip.id)).code, "NOT_FOUND");
+    assert.equal((await remove("carol", other.id)).code, "NOT_FOUND");
+  }
+  assert.equal((await trips.removePlace("ed", trip.id, "not-an-id")).code, "NOT_FOUND");
+  assert.equal((await rows("trip_places")).length, 1);
+  assert.equal((await rows("trip_sources")).length, 1);
+  assert.deepEqual(await trips.removePlace("ed", trip.id, place.id), { ok: true });
+  assert.deepEqual(await rows("trip_places"), []);
+});

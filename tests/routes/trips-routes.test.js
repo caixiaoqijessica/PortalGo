@@ -55,6 +55,8 @@ const tripsRoute = route("trips");
 const tripRoute = route("trips/[id]");
 const sourcesRoute = route("trips/[id]/sources");
 const ratingRoute = route("trips/[id]/places/[placeId]/rating");
+const placeRoute = route("trips/[id]/places/[placeId]");
+const sourceRoute = route("trips/[id]/sources/[sourceId]");
 const inviteRoute = route("trips/[id]/invite");
 const memberRoute = route("trips/[id]/members/[key]");
 const joinRoute = route("trips/join");
@@ -112,6 +114,8 @@ const patch = (id, body, headers) => call(tripRoute.PATCH, { method: "PATCH", pa
 const remove = (id, headers) => call(tripRoute.DELETE, { method: "DELETE", params: { id }, headers });
 const addVideos = (id, body, headers) => call(sourcesRoute.POST, { method: "POST", params: { id }, body, headers });
 const rate = (id, placeId, body, headers) => call(ratingRoute.PUT, { method: "PUT", params: { id, placeId }, body, headers });
+const removePlace = (id, placeId, headers) => call(placeRoute.DELETE, { method: "DELETE", params: { id, placeId }, headers });
+const removeVideo = (id, sourceId, headers) => call(sourceRoute.DELETE, { method: "DELETE", params: { id, sourceId }, headers });
 
 const getInvite = (id, headers) => call(inviteRoute.GET, { params: { id }, headers });
 const inviteOn = (id, headers) => call(inviteRoute.POST, { method: "POST", params: { id }, headers });
@@ -130,6 +134,8 @@ function tripRoutes(id = MISSING, placeId = MISSING, headers = SAME) {
     inviteOn(id, headers),
     inviteOff(id, headers),
     kick(id, "0123456789abcdef", headers),
+    removePlace(id, placeId, headers),
+    removeVideo(id, MISSING, headers),
   ];
 }
 
@@ -258,6 +264,22 @@ test("a trip end to end: start it, see it, change it, add videos, rate a place, 
 });
 
 // ---------------------------------------------------------------- only members, only the right roles
+
+test("a wrong place and a wrong video come off the trip", async () => {
+  const trip = await aliceTrip();
+  const { added } = await (await addVideos(trip.id, { links: [tiktok(1), tiktok(2)] })).json();
+  const place = await addPlace(trip.id);
+  assert.equal((await removePlace(trip.id, place.id)).status, 200);
+  assert.equal((await removePlace(trip.id, place.id)).status, 404);
+  const res = await removeVideo(trip.id, added[0].id);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, places: 0 });
+  assert.deepEqual((await rows("trip_sources")).map((s) => s.id), [added[1].id]);
+  broken.set("trip_places", { code: "XX000", message: "secret detail" });
+  const failed = await removePlace(trip.id, place.id);
+  assert.equal(failed.status, 503);
+  assert.ok(!(await failed.text()).includes("secret"));
+});
 
 test("to someone else, another person's trip answers exactly like a trip that doesn't exist", async () => {
   const trip = await aliceTrip();

@@ -89,7 +89,8 @@ time.
 With an account you can start a **trip**, add up to 30 videos at a time and see all their places in one list. You can
 close the page while videos are processed. Mark each place **Want**, **Maybe** or **Skip**; **Top picks** shows what
 more people want than skip. To plan together, create an **invite link** and send it: anyone with it can join, add
-videos and vote. Turn it off when everyone is in. The owner can remove people or delete the trip; others can leave.
+videos and vote. Turn it off when everyone is in. The owner can remove people or delete the trip; others can leave. Anyone who can add
+videos can also remove a wrong place or video, and **Save to Google Maps** exports the places shown.
 
 ## If something is wrong
 
@@ -109,6 +110,7 @@ find exactly what happened without asking you anything, so please include it if 
 
 | Message | What it means | What to do |
 | --- | --- | --- |
+| We couldn't open this video | It is private or deleted, or its site is refusing us right now | Check the link, or try another video |
 | We couldn't read enough text from this video (no caption or on-screen text) | The video has nothing for us to read | Try a video that names its places in the caption or on screen |
 | We couldn't find any place names in this video | There was text, but no named venues | Same: look for a list-style video |
 | You've reached today's limit for free lists | Free use is limited to keep the service running | Come back tomorrow |

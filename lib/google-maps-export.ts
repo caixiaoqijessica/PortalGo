@@ -65,7 +65,8 @@ export function downloadKml(
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  URL.revokeObjectURL(url);
+  // Some browsers start reading the file only after this returns.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export const KML_IMPORT_INSTRUCTIONS =
@@ -102,16 +103,20 @@ export function exportOpenPlaceTabs(
 
   const urls = places.map((place) => buildGoogleMapsPlaceUrl(place, destination));
 
-  for (const url of urls) {
-    openUrlInNewTab(url);
-  }
-
-  urls.forEach((url, i) => {
-    if (i === 0) return;
-    setTimeout(() => openUrlInNewTab(url), i * 300);
-  });
+  // All within the click, or the browser treats them as unwanted pop-ups.
+  urls.forEach(openUrlInNewTab);
 
   return true;
+}
+
+/** A file name from the list's title, in any alphabet. */
+export function kmlFileName(listName: string): string {
+  const safe = listName
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}_]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase();
+  return `${Array.from(safe).slice(0, 80).join("") || "portalgo-places"}.kml`;
 }
 
 export function exportKmlAndMyMaps(
@@ -119,8 +124,7 @@ export function exportKmlAndMyMaps(
   listName: string,
   destination?: string
 ): string {
-  const safeName = listName.replace(/[^a-z0-9-_]+/gi, "-").toLowerCase();
-  downloadKml(places, `${safeName || "portalgo-places"}.kml`, listName, destination);
+  downloadKml(places, kmlFileName(listName), listName, destination);
   window.open(MY_MAPS_URL, "_blank", "noopener,noreferrer");
   return KML_IMPORT_INSTRUCTIONS;
 }

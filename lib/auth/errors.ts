@@ -29,8 +29,13 @@ export function isUserCancel(error: unknown): boolean {
   return code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" || code === "auth/user-cancelled";
 }
 
-/** Popups are blocked or unsupported here (many phones, in-app browsers): use the redirect flow instead. */
-export function shouldFallBackToRedirect(error: unknown): boolean {
+/**
+ * Popups are blocked or unsupported here (some in-app browsers): use the redirect flow instead. That only
+ * works when Firebase's sign-in pages are on this site's own domain (`sameSite`). On another domain browsers
+ * keep its storage apart, and the person comes back not signed in with no explanation; a message is better.
+ */
+export function shouldFallBackToRedirect(error: unknown, sameSite: boolean): boolean {
+  if (!sameSite) return false;
   const code = codeOf(error);
   return (
     code === "auth/popup-blocked" ||
@@ -64,6 +69,9 @@ export function firebaseErrorMessage(error: unknown): string | null {
       return "We couldn't reach the sign-in service. Check your connection and try again.";
     case "auth/popup-blocked":
       return "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.";
+    case "auth/operation-not-supported-in-this-environment":
+    case "auth/web-storage-unsupported":
+      return "This browser can't open the sign-in window. Open PortalGo in Safari or Chrome, or sign in with your email.";
     case "auth/account-exists-with-different-credential":
       return "That email already has an account that uses a different sign-in method. Sign in the way you did before.";
     case "auth/user-disabled":

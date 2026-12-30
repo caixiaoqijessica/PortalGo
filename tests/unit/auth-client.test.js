@@ -45,12 +45,14 @@ test("closing the sign-in window is silent; provider text is never shown", () =>
   }
 });
 
-test("only popup problems fall back to the redirect flow", () => {
+test("only popup problems fall back to the redirect flow, and only where it can finish", () => {
   for (const c of ["auth/popup-blocked", "auth/operation-not-supported-in-this-environment", "auth/web-storage-unsupported"]) {
-    assert.equal(errors.shouldFallBackToRedirect(err(c)), true, c);
+    assert.equal(errors.shouldFallBackToRedirect(err(c), true), true, c);
+    assert.equal(errors.shouldFallBackToRedirect(err(c), false), false, c);
+    assert.match(errors.firebaseErrorMessage(err(c)), /browser/, c);
   }
   for (const c of ["auth/invalid-credential", "auth/popup-closed-by-user", "auth/network-request-failed"]) {
-    assert.equal(errors.shouldFallBackToRedirect(err(c)), false, c);
+    assert.equal(errors.shouldFallBackToRedirect(err(c), true), false, c);
   }
 });
 

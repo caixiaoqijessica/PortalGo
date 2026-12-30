@@ -194,6 +194,7 @@ only recorded.
 |------|----------|----------------------|
 | `GUARDRAIL_CHECK_FAILED` | fatal | Firestore reachable? (guardrails fail closed) |
 | `LLM_NOT_CONFIGURED` | fatal | `ZHIPU_API_KEY` set in the deployed env? |
+| `VIDEO_UNREADABLE` | fatal | The site gave no title, author, caption or on-screen text: private, deleted, or it refuses our server. A spike on one platform = we are blocked there (look for `PLATFORM_BLOCKED`) |
 | `INSUFFICIENT_SOURCE_TEXT` | fatal (video's fault) | Expected for videos with no caption; a spike = scraping broke |
 | `NO_PLACES_FOUND` | fatal (video's fault) | Detail says candidates returned vs kept after the hallucination filter |
 | `LLM_RATE_LIMITED` | fatal | Zhipu quota / concurrency |

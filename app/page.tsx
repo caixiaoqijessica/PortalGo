@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Hero } from "@/components/Hero";
 import { HowItWorks } from "@/components/HowItWorks";
@@ -244,6 +245,8 @@ export default function HomePage() {
 
       <footer className="text-center pb-8 text-sm text-violet-500/70">
         PortalGo — open a portal into your next adventure ✨
+        <br />
+        <Link href="/privacy" className="inline-block py-2 text-violet-700 underline">Privacy</Link>
       </footer>
 
       <LoadingPortal

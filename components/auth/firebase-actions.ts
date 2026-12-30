@@ -61,7 +61,7 @@ export function getClientAuth(): Promise<Auth> {
 
 const origin = () => window.location.origin;
 
-/** Google or Apple, in a popup; where popups don't work, a full-page redirect (finished by finishRedirectSignIn). */
+/** Google or Apple, in a popup; where popups don't work, a full-page redirect if it can work here (finished by finishRedirectSignIn). */
 export async function signInWithProvider(kind: SocialProvider): Promise<TokenOutcome> {
   const fb = await import("firebase/auth");
   const auth = await getClientAuth();
@@ -80,7 +80,8 @@ export async function signInWithProvider(kind: SocialProvider): Promise<TokenOut
     const credential = await fb.signInWithPopup(auth, provider);
     return { idToken: await credential.user.getIdToken() };
   } catch (error) {
-    if (!shouldFallBackToRedirect(error)) throw error;
+    const sameSite = firebaseClientConfig()?.authDomain === window.location.host;
+    if (!shouldFallBackToRedirect(error, sameSite)) throw error;
     await fb.signInWithRedirect(auth, provider); // navigates away; the promise never settles usefully
     return { redirecting: true };
   }
